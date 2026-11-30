@@ -140,8 +140,13 @@ body {
 
 #game-canvas {
   display: block;
-  background: #0c1120;
+  background: #0f1822;
   cursor: crosshair;
+}
+
+.canvas-wrapper.zen-hidden .floating-panel,
+.canvas-wrapper.zen-hidden .minimap-box {
+  display: none !important;
 }
 
 /* 浮动面板 */

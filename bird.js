@@ -500,6 +500,24 @@ class Bird extends Creature {
     return child;
   }
 
+  drawShadow(ctx) {
+    if (!this.isAlive) return;
+    const alt = this.state === 'perching' ? 3 : 13;
+    const s = this.size * (this.state === 'perching' ? 0.85 : 0.72);
+    ctx.save();
+    ctx.translate(this.x + alt * 0.75, this.y + alt);
+    let angle = 0;
+    if (Math.abs(this.vx) > 0.08 || Math.abs(this.vy) > 0.08) {
+      angle = Math.atan2(this.vy, this.vx);
+    }
+    ctx.rotate(angle);
+    ctx.fillStyle = this.state === 'perching' ? 'rgba(0, 0, 0, 0.24)' : 'rgba(0, 0, 0, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 1.1, s * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   draw(ctx) {
     if (!this.isAlive) return;
 
@@ -512,47 +530,101 @@ class Bird extends Creature {
     }
     ctx.rotate(angle);
 
-    ctx.fillStyle = this.color;
+    const s = this.size;
+    const wingDark = shiftHexHue('#1e40af', this.gene.hueShift || 0, -6);
+    const bellyColor = shiftHexHue('#93c5fd', this.gene.hueShift || 0, 8);
 
     if (this.state === 'perching') {
-      // 栖息收翼形态
+      // 优雅收翼栖息轮廓
+      ctx.fillStyle = this.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, this.size * 0.95, this.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(-s * 0.15, 0, s * 0.95, s * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 尾羽
+      ctx.fillStyle = wingDark;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.9, -s * 0.22);
+      ctx.lineTo(-s * 1.45, -s * 0.35);
+      ctx.lineTo(-s * 1.35, 0);
+      ctx.lineTo(-s * 1.45, s * 0.35);
+      ctx.lineTo(-s * 0.9, s * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      // 头部与眼神
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(s * 0.68, 0, s * 0.42, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(this.size * 0.75, 0, this.size * 0.35, 0, Math.PI * 2);
+      ctx.arc(s * 0.78, -s * 0.14, s * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(s * 1.02, -s * 0.12);
+      ctx.lineTo(s * 1.4, 0);
+      ctx.lineTo(s * 1.02, s * 0.12);
+      ctx.closePath();
       ctx.fill();
     } else {
-      // 动态扇翅
+      // 贝塞尔流线羽翼（带翼尖渐暗）
       const flap = Math.sin(this.wingPhase);
-      const wingSpan = this.size * (0.65 + 0.55 * flap);
+      const wingSpan = s * (0.75 + 0.65 * flap);
+      const sweep = -s * (0.45 + 0.25 * flap);
 
+      // 展开扇形尾羽
+      ctx.fillStyle = wingDark;
       ctx.beginPath();
-      ctx.moveTo(this.size * 1.45, 0);
-      ctx.lineTo(-this.size * 0.7, -wingSpan);
-      ctx.lineTo(-this.size * 0.35, 0);
-      ctx.lineTo(-this.size * 0.7, wingSpan);
+      ctx.moveTo(-s * 0.45, 0);
+      ctx.lineTo(-s * 1.35, -s * 0.42);
+      ctx.lineTo(-s * 1.2, 0);
+      ctx.lineTo(-s * 1.35, s * 0.42);
       ctx.closePath();
       ctx.fill();
 
-      // 翅脉高光
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.lineWidth = 1;
+      // 双翼主羽
+      ctx.fillStyle = this.color;
       ctx.beginPath();
-      ctx.moveTo(this.size * 0.3, 0);
-      ctx.lineTo(-this.size * 0.6, -wingSpan * 0.85);
-      ctx.moveTo(this.size * 0.3, 0);
-      ctx.lineTo(-this.size * 0.6, wingSpan * 0.85);
+      ctx.moveTo(s * 0.65, 0);
+      ctx.quadraticCurveTo(s * 0.15, -wingSpan * 0.85, sweep, -wingSpan);
+      ctx.quadraticCurveTo(-s * 0.55, -wingSpan * 0.45, -s * 0.6, 0);
+      ctx.quadraticCurveTo(-s * 0.55, wingSpan * 0.45, sweep, wingSpan);
+      ctx.quadraticCurveTo(s * 0.15, wingSpan * 0.85, s * 0.65, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // 翼纹与浅色胸脊
+      ctx.strokeStyle = bellyColor;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.4, -s * 0.15);
+      ctx.quadraticCurveTo(0, -wingSpan * 0.55, sweep * 0.9, -wingSpan * 0.78);
+      ctx.moveTo(s * 0.4, s * 0.15);
+      ctx.quadraticCurveTo(0, wingSpan * 0.55, sweep * 0.9, wingSpan * 0.78);
       ctx.stroke();
 
-      // 尖喙
+      // 流线身体与头部
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.ellipse(s * 0.28, 0, s * 0.85, s * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 头部高光冠羽
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(s * 0.78, 0, s * 0.35, s * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 明亮喙部
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
-      ctx.moveTo(this.size * 1.4, -this.size * 0.14);
-      ctx.lineTo(this.size * 1.85, 0);
-      ctx.lineTo(this.size * 1.4, this.size * 0.14);
+      ctx.moveTo(s * 1.05, -s * 0.13);
+      ctx.lineTo(s * 1.55, 0);
+      ctx.lineTo(s * 1.05, s * 0.13);
       ctx.closePath();
       ctx.fill();
     }

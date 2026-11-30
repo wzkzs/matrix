@@ -268,7 +268,7 @@ function setupEventListeners() {
     rainBtn.addEventListener('click', triggerWeatherRain);
   }
 
-  // 曲线图开关
+  // 曲线图与极简模式开关
   const chartBtn = document.getElementById('btn-stats-toggle');
   if (chartBtn) {
     chartBtn.addEventListener('click', toggleStatsPanel);
@@ -276,6 +276,10 @@ function setupEventListeners() {
   const closeStatsBtn = document.getElementById('btn-close-stats');
   if (closeStatsBtn) {
     closeStatsBtn.addEventListener('click', toggleStatsPanel);
+  }
+  const zenBtn = document.getElementById('btn-zen');
+  if (zenBtn) {
+    zenBtn.addEventListener('click', toggleZenMode);
   }
 
   // 观察面板按钮
@@ -634,6 +638,9 @@ function onKeyDown(e) {
     case 'KeyF':
       toggleFollowInspected();
       break;
+    case 'KeyH':
+      toggleZenMode();
+      break;
     case 'Digit1':
       setSimSpeed(1);
       break;
@@ -685,6 +692,15 @@ function triggerWeatherRain() {
 function toggleStatsPanel() {
   const panel = document.getElementById('stats-panel');
   if (panel) panel.classList.toggle('hidden');
+}
+
+function toggleZenMode() {
+  const wrapper = document.querySelector('.canvas-wrapper');
+  if (wrapper) wrapper.classList.toggle('zen-hidden');
+  const btn = document.getElementById('btn-zen');
+  if (btn && wrapper) {
+    btn.classList.toggle('active', wrapper.classList.contains('zen-hidden'));
+  }
 }
 
 function toggleFollowInspected() {
@@ -1058,21 +1074,19 @@ function updateGeneration() {
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  ctx.fillStyle = '#0c1120';
+  ctx.fillStyle = '#0f1822';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
   const viewport = {
-    minX: camera.x - 60,
-    minY: camera.y - 60,
-    maxX: camera.x + logicalWidth / camera.zoom + 60,
-    maxY: camera.y + logicalHeight / camera.zoom + 60
+    minX: camera.x - 80,
+    minY: camera.y - 80,
+    maxX: camera.x + logicalWidth / camera.zoom + 80,
+    maxY: camera.y + logicalHeight / camera.zoom + 80
   };
 
   ctx.save();
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
-
-  drawGrid(viewport);
 
   if (world) {
     world.drawTerrainGround(ctx, viewport);
@@ -1088,18 +1102,26 @@ function draw() {
 
   for (let i = 0; i < antNests.length; i++) {
     const nest = antNests[i];
-    if (nest.x + 50 < viewport.minX || nest.x - 50 > viewport.maxX ||
-        nest.y + 50 < viewport.minY || nest.y - 50 > viewport.maxY) continue;
+    if (nest.x + 60 < viewport.minX || nest.x - 60 > viewport.maxX ||
+        nest.y + 60 < viewport.minY || nest.y - 60 > viewport.maxY) continue;
     nest.draw(ctx);
   }
 
-  // 分层绘制：地表生物（蚂蚁、蛇、食蚁兽） -> 树冠 -> 飞鸟 -> 粒子
+  // 分层绘制：地表生物（蚂蚁、蛇、食蚁兽） -> 飞鸟地面投影 -> 树冠 -> 飞鸟 -> 粒子
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
     if (!c.isAlive || c.type === 'bird') continue;
     if (c.x + 60 < viewport.minX || c.x - 60 > viewport.maxX ||
         c.y + 60 < viewport.minY || c.y - 60 > viewport.maxY) continue;
     c.draw(ctx);
+  }
+
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive || c.type !== 'bird') continue;
+    if (c.x + 45 < viewport.minX || c.x - 45 > viewport.maxX ||
+        c.y + 45 < viewport.minY || c.y - 45 > viewport.maxY) continue;
+    if (c.drawShadow) c.drawShadow(ctx);
   }
 
   if (world) {
@@ -1109,8 +1131,8 @@ function draw() {
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
     if (!c.isAlive || c.type !== 'bird') continue;
-    if (c.x + 40 < viewport.minX || c.x - 40 > viewport.maxX ||
-        c.y + 40 < viewport.minY || c.y - 40 > viewport.maxY) continue;
+    if (c.x + 45 < viewport.minX || c.x - 45 > viewport.maxX ||
+        c.y + 45 < viewport.minY || c.y - 45 > viewport.maxY) continue;
     c.draw(ctx);
   }
 

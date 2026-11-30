@@ -380,75 +380,112 @@ class Ant extends Creature {
     const angle = Math.atan2(this.vy, this.vx);
     ctx.rotate(angle);
 
+    const s = this.size;
     const bodyColor = this.colonyColor || this.color;
-    ctx.fillStyle = bodyColor;
 
-    // 腹部
+    // 地面柔影
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
     ctx.beginPath();
-    ctx.ellipse(-this.size * 1.35, 0, this.size * 1.05, this.size * 0.85, 0, 0, Math.PI * 2);
+    ctx.ellipse(-s * 0.1, s * 0.25, s * 1.9, s * 0.85, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 胸部（兵蚁有醒目背纹）
-    ctx.fillStyle = this.caste === 'soldier' ? '#b91c1c' : bodyColor;
+    // 两段式关节动画步态腿
+    const legSwing = Math.sin(this.walkPhase) * s * 0.35;
+    ctx.strokeStyle = bodyColor;
+    ctx.lineWidth = Math.max(0.9, s * 0.22);
+    ctx.lineCap = 'round';
+    const pairs = [
+      { bx: s * 0.45, fx: s * 0.95, span: s * 1.15, phase: legSwing },
+      { bx: 0, fx: -s * 0.05, span: s * 1.25, phase: -legSwing },
+      { bx: -s * 0.45, fx: -s * 1.05, span: s * 1.15, phase: legSwing }
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const p = pairs[i];
+      // 左侧腿
+      ctx.beginPath();
+      ctx.moveTo(p.bx, 0);
+      ctx.lineTo(p.bx + p.phase * 0.4, -p.span * 0.55);
+      ctx.lineTo(p.fx + p.phase, -p.span);
+      ctx.stroke();
+      // 右侧腿
+      ctx.beginPath();
+      ctx.moveTo(p.bx, 0);
+      ctx.lineTo(p.bx - p.phase * 0.4, p.span * 0.55);
+      ctx.lineTo(p.fx - p.phase, p.span);
+      ctx.stroke();
+    }
+
+    // 腹部（水滴状甲壳 + 光泽）
+    ctx.fillStyle = bodyColor;
     ctx.beginPath();
-    ctx.arc(0, 0, this.size * 0.8, 0, Math.PI * 2);
+    ctx.ellipse(-s * 1.25, 0, s * 1.08, s * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(-s * 1.15, -s * 0.22, s * 0.55, s * 0.24, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 胸部（兵蚁有暗红护甲背纹）
+    ctx.fillStyle = this.caste === 'soldier' ? '#991b1b' : bodyColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.78, s * 0.54, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 头部
     ctx.fillStyle = bodyColor;
+    const headR = this.caste === 'soldier' ? s * 0.85 : s * 0.68;
     ctx.beginPath();
-    ctx.arc(this.size * 1.2, 0, this.caste === 'soldier' ? this.size * 0.9 : this.size * 0.7, 0, Math.PI * 2);
+    ctx.ellipse(s * 1.15, 0, headR * 1.05, headR * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 复眼
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(s * 1.32, -headR * 0.45, Math.max(0.7, s * 0.16), 0, Math.PI * 2);
+    ctx.arc(s * 1.32, headR * 0.45, Math.max(0.7, s * 0.16), 0, Math.PI * 2);
     ctx.fill();
 
     // 兵蚁大颚
     if (this.caste === 'soldier') {
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(this.size * 1.8, -this.size * 0.35);
-      ctx.lineTo(this.size * 2.55, -this.size * 0.15);
-      ctx.moveTo(this.size * 1.8, this.size * 0.35);
-      ctx.lineTo(this.size * 2.55, this.size * 0.15);
+      ctx.moveTo(s * 1.75, -s * 0.35);
+      ctx.quadraticCurveTo(s * 2.35, -s * 0.45, s * 2.5, -s * 0.1);
+      ctx.moveTo(s * 1.75, s * 0.35);
+      ctx.quadraticCurveTo(s * 2.35, s * 0.45, s * 2.5, s * 0.1);
       ctx.stroke();
     }
 
-    // 携带的食物颗粒
+    // 携带发光蜜露/食物颗粒
     if (this.hasFood) {
-      ctx.fillStyle = '#4ecdc4';
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.35)';
       ctx.beginPath();
-      ctx.arc(this.size * 2.05, 0, this.size * 0.55, 0, Math.PI * 2);
+      ctx.arc(s * 2.05, 0, s * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#2dd4bf';
+      ctx.beginPath();
+      ctx.arc(s * 2.05, 0, s * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ccfbf1';
+      ctx.beginPath();
+      ctx.arc(s * 1.92, -s * 0.16, s * 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 触角
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 0.9;
+    // 折线触角
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
-    ctx.moveTo(this.size * 1.5, -this.size * 0.3);
-    ctx.lineTo(this.size * 2.1, -this.size * 0.75);
-    ctx.moveTo(this.size * 1.5, this.size * 0.3);
-    ctx.lineTo(this.size * 2.1, this.size * 0.75);
-    ctx.stroke();
-
-    // 动画步态腿（三对腿交替摆动）
-    const legSwing = Math.sin(this.walkPhase) * this.size * 0.35;
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(this.size * 0.5, 0);
-    ctx.lineTo(this.size * 0.8 + legSwing, -this.size * 1.05);
-    ctx.moveTo(this.size * 0.5, 0);
-    ctx.lineTo(this.size * 0.8 - legSwing, this.size * 1.05);
-
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-legSwing, -this.size * 1.15);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(legSwing, this.size * 1.15);
-
-    ctx.moveTo(-this.size * 0.5, 0);
-    ctx.lineTo(-this.size * 0.8 + legSwing, -this.size * 1.05);
-    ctx.moveTo(-this.size * 0.5, 0);
-    ctx.lineTo(-this.size * 0.8 - legSwing, this.size * 1.05);
+    ctx.moveTo(s * 1.5, -s * 0.26);
+    ctx.lineTo(s * 1.9, -s * 0.62);
+    ctx.lineTo(s * 2.25, -s * 0.72);
+    ctx.moveTo(s * 1.5, s * 0.26);
+    ctx.lineTo(s * 1.9, s * 0.62);
+    ctx.lineTo(s * 2.25, s * 0.72);
     ctx.stroke();
 
     ctx.restore();
@@ -624,50 +661,82 @@ class AntNest {
 
   draw(ctx) {
     ctx.save();
+    const s = this.size;
 
-    // 警戒圈提示
+    // 警戒圈脉冲
     if (this.alarmLevel > 0.15) {
-      ctx.strokeStyle = `rgba(239, 68, 68, ${(this.alarmLevel * 0.6).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(239, 68, 68, ${(this.alarmLevel * 0.65).toFixed(2)})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(this.x, this.y, this.size + 8, 0, Math.PI * 2);
+      ctx.arc(this.x, this.y, s + 9, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 蚁丘土堆层次
-    ctx.fillStyle = '#4a3219';
+    // 柔和地面土坡阴影
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + 5, this.size * 1.25, this.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x + 4, this.y + 6, s * 1.38, s * 1.05, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = this.color;
+    // 立体渐变蚁丘外坡
+    if (ctx.createRadialGradient) {
+      const moundGrad = ctx.createRadialGradient(this.x - s * 0.25, this.y - s * 0.3, s * 0.2, this.x, this.y, s * 1.28);
+      moundGrad.addColorStop(0, '#8d5b32');
+      moundGrad.addColorStop(0.55, '#6b4222');
+      moundGrad.addColorStop(1, '#3b2313');
+      ctx.fillStyle = moundGrad;
+    } else {
+      ctx.fillStyle = '#6b4222';
+    }
     ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + 1, s * 1.25, s * 1.0, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#7c542b';
+    // 火山口形蚁丘顶脊
+    ctx.fillStyle = '#7c4d27';
     ctx.beginPath();
-    ctx.arc(this.x, this.y - this.size * 0.45, this.size * 0.6, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y - s * 0.1, s * 0.72, s * 0.56, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 入口
-    ctx.fillStyle = '#141414';
+    // 深邃巢穴洞口
+    ctx.fillStyle = '#0c0a09';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + 2, this.size * 0.4, this.size * 0.25, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y - s * 0.05, s * 0.38, s * 0.28, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 种群标志色环
+    // 种群识别光环
     ctx.strokeStyle = this.colonyColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.72;
     ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size + 2, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + 1, s * 1.28, s * 1.03, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // 精致圆角信息胶囊
+    const label = `🍖${Math.floor(this.foodStored)}  🐜${this.totalAntsInColony}`;
+    ctx.font = '600 10px sans-serif';
+    const textW = ctx.measureText ? ctx.measureText(label).width : 54;
+    const pillW = textW + 12;
+    const pillH = 16;
+    const px = this.x - pillW / 2;
+    const py = this.y - s - 22;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = this.colonyColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(px, py, pillW, pillH, 8);
+    } else {
+      ctx.rect(px, py, pillW, pillH);
+    }
+    ctx.fill();
     ctx.stroke();
 
-    // 状态标签
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '10px sans-serif';
+    ctx.fillStyle = '#f1f5f9';
     ctx.textAlign = 'center';
-    ctx.fillText(`🍖${Math.floor(this.foodStored)}  🐜${this.totalAntsInColony}`, this.x, this.y - this.size - 8);
+    ctx.fillText(label, this.x, py + 11.5);
 
     ctx.restore();
   }

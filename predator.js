@@ -277,74 +277,108 @@ class Anteater extends Predator {
     if (!this.isAlive) return;
 
     ctx.save();
+    const s = this.size;
 
-    // 绘制长舌吐出动画（世界坐标）
+    // 长舌吐出动画（带粘液弧光）
     if (this.tongueTimer > 0 && this.tongueTarget) {
       const angle = Math.atan2(this.vy, this.vx);
-      const snoutX = this.x + Math.cos(angle) * this.size * 2.4;
-      const snoutY = this.y + Math.sin(angle) * this.size * 2.4;
+      const snoutX = this.x + Math.cos(angle) * s * 2.45;
+      const snoutY = this.y + Math.sin(angle) * s * 2.45;
       ctx.strokeStyle = '#fb7185';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(snoutX, snoutY);
       ctx.lineTo(this.tongueTarget.x, this.tongueTarget.y);
       ctx.stroke();
+
+      ctx.fillStyle = '#fda4af';
+      ctx.beginPath();
+      ctx.arc(this.tongueTarget.x, this.tongueTarget.y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.translate(this.x, this.y);
     const angle = Math.atan2(this.vy, this.vx);
     ctx.rotate(angle);
 
-    // 腿部摆动
-    const step = this.restTimer > 0 ? 0 : Math.sin(this.walkPhase) * this.size * 0.25;
-    ctx.strokeStyle = this.color;
-    ctx.lineWidth = this.size * 0.16;
+    // 地面柔影
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
     ctx.beginPath();
-    ctx.moveTo(this.size * 0.5, -this.size * 0.45);
-    ctx.lineTo(this.size * 0.5 + step, -this.size * 0.98);
-    ctx.moveTo(this.size * 0.5, this.size * 0.45);
-    ctx.lineTo(this.size * 0.5 - step, this.size * 0.98);
-    ctx.moveTo(-this.size * 0.5, -this.size * 0.45);
-    ctx.lineTo(-this.size * 0.5 - step, -this.size * 0.98);
-    ctx.moveTo(-this.size * 0.5, this.size * 0.45);
-    ctx.lineTo(-this.size * 0.5 + step, this.size * 0.98);
+    ctx.ellipse(-s * 0.2, s * 0.28, s * 2.1, s * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 粗壮多毛前肢与后肢动画
+    const step = this.restTimer > 0 ? 0 : Math.sin(this.walkPhase) * s * 0.28;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = s * 0.24;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.5, -s * 0.4);
+    ctx.lineTo(s * 0.52 + step, -s * 1.0);
+    ctx.moveTo(s * 0.5, s * 0.4);
+    ctx.lineTo(s * 0.52 - step, s * 1.0);
+    ctx.moveTo(-s * 0.55, -s * 0.4);
+    ctx.lineTo(-s * 0.58 - step, -s * 0.96);
+    ctx.moveTo(-s * 0.55, s * 0.4);
+    ctx.lineTo(-s * 0.58 + step, s * 0.96);
     ctx.stroke();
 
-    // 尾巴
+    // 蓬松扫帚状大尾（毛发层次）
+    const tailWag = Math.sin(this.walkPhase * 0.5) * s * 0.12;
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.85, -s * 0.25);
+    ctx.quadraticCurveTo(-s * 1.9, -s * 0.65 + tailWag, -s * 2.45, tailWag);
+    ctx.quadraticCurveTo(-s * 1.9, s * 0.65 + tailWag, -s * 0.85, s * 0.25);
+    ctx.closePath();
+    ctx.fill();
+
+    // 躯干渐变毛色
     ctx.fillStyle = this.color;
     ctx.beginPath();
-    ctx.ellipse(-this.size * 1.45, 0, this.size * 0.85, this.size * 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, s * 1.25, s * 0.66, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 身体
+    // 大食蚁兽标志性白边黑肩斜纹
+    ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
-    ctx.ellipse(0, 0, this.size * 1.2, this.size * 0.62, 0, 0, Math.PI * 2);
+    ctx.ellipse(s * 0.28, 0, s * 0.36, s * 0.6, -0.45, 0, Math.PI * 2);
     ctx.fill();
 
-    // 食蚁兽标志性肩部暗条纹
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.ellipse(this.size * 0.25, 0, this.size * 0.42, this.size * 0.55, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(s * 0.22, 0, s * 0.26, s * 0.56, -0.45, 0, Math.PI * 2);
     ctx.fill();
 
-    // 头部与长鼻
+    // 修长头部与锥形长吻
     ctx.fillStyle = this.color;
     ctx.beginPath();
-    ctx.ellipse(this.size * 1.25, 0, this.size * 0.5, this.size * 0.34, 0, 0, Math.PI * 2);
+    ctx.ellipse(s * 1.2, 0, s * 0.52, s * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.moveTo(this.size * 1.55, -this.size * 0.12);
-    ctx.lineTo(this.size * 2.5, 0);
-    ctx.lineTo(this.size * 1.55, this.size * 0.12);
+    ctx.moveTo(s * 1.48, -s * 0.17);
+    ctx.lineTo(s * 2.55, -s * 0.05);
+    ctx.lineTo(s * 2.55, s * 0.05);
+    ctx.lineTo(s * 1.48, s * 0.17);
     ctx.closePath();
     ctx.fill();
 
-    // 眼睛
+    // 湿润鼻尖与小圆耳
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(this.size * 1.38, -this.size * 0.15, this.size * 0.09, 0, Math.PI * 2);
+    ctx.arc(s * 2.55, 0, s * 0.08, 0, Math.PI * 2);
+    ctx.arc(s * 1.0, -s * 0.32, s * 0.12, 0, Math.PI * 2);
+    ctx.arc(s * 1.0, s * 0.32, s * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 亮黑眼眸
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.arc(s * 1.38, -s * 0.16, s * 0.1, 0, Math.PI * 2);
+    ctx.arc(s * 1.38, s * 0.16, s * 0.1, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -663,45 +697,84 @@ class Snake extends Predator {
 
     ctx.save();
     if (this.state === 'ambush') {
-      ctx.globalAlpha = this.isConcealed ? 0.5 : 0.72;
+      ctx.globalAlpha = this.isConcealed ? 0.56 : 0.78;
     }
 
     const segmentSize = this.size * 0.72;
     const hueOffset = this.gene.hueShift || 0;
+    const len = this.bodySegments.length;
 
-    for (let i = this.bodySegments.length - 1; i >= 0; i--) {
-      const segment = this.bodySegments[i];
-      const sizeFactor = i < 4 ? 1 : 1 - ((i - 4) / (this.bodySegments.length - 4)) * 0.8;
-      const currentSize = segmentSize * sizeFactor;
-
-      if (this.state === 'strike') {
-        const intensity = Math.floor(110 + (i / this.bodySegments.length) * 50);
-        ctx.fillStyle = `rgb(${intensity + 60}, 45, 45)`;
-      } else if (this.state === 'ambush') {
-        const h = (135 + hueOffset + 360) % 360;
-        const l = Math.max(18, 34 - i * 0.6);
-        ctx.fillStyle = `hsl(${Math.round(h)}, 48%, ${Math.round(l)}%)`;
+    // 计算左右侧缘点以构建无接缝连续流线蛇身
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i < len; i++) {
+      const seg = this.bodySegments[i];
+      const next = this.bodySegments[Math.min(len - 1, i + 1)];
+      const prev = this.bodySegments[Math.max(0, i - 1)];
+      let tx = prev.x - next.x;
+      let ty = prev.y - next.y;
+      const tmag = Math.hypot(tx, ty);
+      if (tmag > 0.001) {
+        tx /= tmag;
+        ty /= tmag;
       } else {
-        const h = (138 + hueOffset + Math.sin(i * 0.4) * 6 + 360) % 360;
-        const l = Math.max(20, 40 - i * 0.7);
-        ctx.fillStyle = `hsl(${Math.round(h)}, 58%, ${Math.round(l)}%)`;
+        tx = 1;
+        ty = 0;
       }
+      const nx = -ty;
+      const ny = tx;
 
-      ctx.beginPath();
-      ctx.arc(segment.x, segment.y, currentSize, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (i % 3 === 0 && i > 0 && i < this.bodySegments.length - 2) {
-        const prev = this.bodySegments[i - 1];
-        const patternAngle = Math.atan2(segment.y - prev.y, segment.x - prev.x);
-        ctx.fillStyle = 'rgba(0, 40, 10, 0.38)';
-        ctx.beginPath();
-        ctx.ellipse(segment.x, segment.y, currentSize * 0.8, currentSize * 0.4, patternAngle, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const taper = i < 3
+        ? 0.85 + i * 0.05
+        : Math.max(0.14, 1 - ((i - 3) / (len - 3)) * 0.86);
+      const r = segmentSize * taper;
+      leftPts.push({ x: seg.x + nx * r, y: seg.y + ny * r, r });
+      rightPts.push({ x: seg.x - nx * r, y: seg.y - ny * r, r });
     }
 
-    // 蛇头
+    // 1. 连续地面软阴影
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x + 2, leftPts[0].y + 3);
+    for (let i = 1; i < len; i++) ctx.lineTo(leftPts[i].x + 2, leftPts[i].y + 3);
+    for (let i = len - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x + 2, rightPts[i].y + 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. 连续渐变蛇躯
+    const baseHue = (138 + hueOffset + 360) % 360;
+    ctx.fillStyle = this.state === 'strike'
+      ? '#991b1b'
+      : this.state === 'ambush'
+        ? `hsl(${Math.round(baseHue)}, 46%, 28%)`
+        : `hsl(${Math.round(baseHue)}, 58%, 34%)`;
+
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let i = 1; i < len; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
+    for (let i = len - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. 脊背菱形暗纹与高光鳞线
+    for (let i = 2; i < len - 2; i += 2) {
+      const seg = this.bodySegments[i];
+      const prev = this.bodySegments[i - 1];
+      const ang = Math.atan2(prev.y - seg.y, prev.x - seg.x);
+      const r = leftPts[i].r;
+
+      ctx.fillStyle = this.state === 'strike' ? 'rgba(254, 202, 202, 0.25)' : 'rgba(6, 40, 18, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(seg.x, seg.y, r * 0.95, r * 0.45, ang, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. 立体三角形毒蛇头部
     const head = this.bodySegments[0];
     const neck = this.bodySegments[1] || { x: head.x - this.vx, y: head.y - this.vy };
     const headAngle = Math.atan2(head.y - neck.y, head.x - neck.x);
@@ -709,35 +782,38 @@ class Snake extends Predator {
     ctx.translate(head.x, head.y);
     ctx.rotate(headAngle);
 
-    ctx.fillStyle = this.state === 'strike' ? '#b91c1c' : shiftHexHue('#2e8b57', hueOffset, 0);
+    ctx.fillStyle = this.state === 'strike' ? '#dc2626' : shiftHexHue('#2e8b57', hueOffset, 4);
     ctx.beginPath();
-    ctx.ellipse(segmentSize * 0.25, 0, segmentSize * 1.15, segmentSize * 0.88, 0, 0, Math.PI * 2);
+    ctx.moveTo(segmentSize * 1.45, 0);
+    ctx.quadraticCurveTo(segmentSize * 0.5, -segmentSize * 1.05, -segmentSize * 0.75, -segmentSize * 0.85);
+    ctx.quadraticCurveTo(-segmentSize * 0.95, 0, -segmentSize * 0.75, segmentSize * 0.85);
+    ctx.quadraticCurveTo(segmentSize * 0.5, segmentSize * 1.05, segmentSize * 1.45, 0);
+    ctx.closePath();
     ctx.fill();
 
-    // 眼睛
-    ctx.fillStyle = this.state === 'strike' ? '#ef4444' : '#facc15';
+    // 眼窝与竖瞳
+    ctx.fillStyle = this.state === 'strike' ? '#fca5a5' : '#fde047';
     ctx.beginPath();
-    ctx.arc(segmentSize * 0.42, -segmentSize * 0.42, segmentSize * 0.25, 0, Math.PI * 2);
-    ctx.arc(segmentSize * 0.42, segmentSize * 0.42, segmentSize * 0.25, 0, Math.PI * 2);
+    ctx.arc(segmentSize * 0.35, -segmentSize * 0.44, segmentSize * 0.24, 0, Math.PI * 2);
+    ctx.arc(segmentSize * 0.35, segmentSize * 0.44, segmentSize * 0.24, 0, Math.PI * 2);
     ctx.fill();
 
-    // 竖瞳
-    ctx.fillStyle = '#000';
+    ctx.fillStyle = '#09090b';
     ctx.beginPath();
-    ctx.ellipse(segmentSize * 0.47, -segmentSize * 0.42, segmentSize * 0.08, segmentSize * 0.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(segmentSize * 0.47, segmentSize * 0.42, segmentSize * 0.08, segmentSize * 0.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(segmentSize * 0.4, -segmentSize * 0.44, segmentSize * 0.08, segmentSize * 0.19, 0, 0, Math.PI * 2);
+    ctx.ellipse(segmentSize * 0.4, segmentSize * 0.44, segmentSize * 0.08, segmentSize * 0.19, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 突袭毒牙
     if (this.state === 'strike') {
       ctx.fillStyle = '#fff';
       ctx.beginPath();
-      ctx.moveTo(segmentSize * 1.1, -segmentSize * 0.3);
-      ctx.lineTo(segmentSize * 1.45, -segmentSize * 0.15);
-      ctx.lineTo(segmentSize * 1.1, -segmentSize * 0.05);
-      ctx.moveTo(segmentSize * 1.1, segmentSize * 0.3);
-      ctx.lineTo(segmentSize * 1.45, segmentSize * 0.15);
-      ctx.lineTo(segmentSize * 1.1, segmentSize * 0.05);
+      ctx.moveTo(segmentSize * 1.15, -segmentSize * 0.28);
+      ctx.lineTo(segmentSize * 1.55, -segmentSize * 0.14);
+      ctx.lineTo(segmentSize * 1.15, -segmentSize * 0.04);
+      ctx.moveTo(segmentSize * 1.15, segmentSize * 0.28);
+      ctx.lineTo(segmentSize * 1.55, segmentSize * 0.14);
+      ctx.lineTo(segmentSize * 1.15, segmentSize * 0.04);
       ctx.fill();
     }
 
@@ -749,11 +825,11 @@ class Snake extends Predator {
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(segmentSize * 0.85, 0);
-      ctx.lineTo(segmentSize * 1.55, 0);
-      ctx.lineTo(segmentSize * 1.85, -segmentSize * 0.3);
-      ctx.moveTo(segmentSize * 1.55, 0);
-      ctx.lineTo(segmentSize * 1.85, segmentSize * 0.3);
+      ctx.moveTo(segmentSize * 1.15, 0);
+      ctx.lineTo(segmentSize * 1.75, 0);
+      ctx.lineTo(segmentSize * 2.05, -segmentSize * 0.28);
+      ctx.moveTo(segmentSize * 1.75, 0);
+      ctx.lineTo(segmentSize * 2.05, segmentSize * 0.28);
       ctx.stroke();
     }
 

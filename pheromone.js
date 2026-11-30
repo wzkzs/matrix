@@ -32,6 +32,34 @@ class PheromoneGrid {
     // 'all' | 'food_alarm' | 'off'
     this.displayMode = 'all';
     this.visible = true;
+    this._sprites = null;
+  }
+
+  _ensureSprites() {
+    if (this._sprites) return this._sprites;
+    if (typeof document === 'undefined' || !document.createElement) return null;
+
+    const makeGlow = (r, g, b) => {
+      const c = document.createElement('canvas');
+      c.width = 36;
+      c.height = 36;
+      const gctx = c.getContext('2d');
+      if (!gctx) return null;
+      const grad = gctx.createRadialGradient(18, 18, 1, 18, 18, 18);
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.95)`);
+      grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, 0.4)`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 36, 36);
+      return c;
+    };
+
+    this._sprites = {
+      food: makeGlow(16, 245, 165),
+      home: makeGlow(56, 189, 248),
+      alarm: makeGlow(255, 82, 82)
+    };
+    return this._sprites;
   }
 
   initGrid() {
@@ -192,6 +220,15 @@ class PheromoneGrid {
 
     const maxVal = this.maxStrengths[channel] || 255;
     const size = this.cellSize;
+    const sprites = this._ensureSprites();
+    const sprite = sprites ? sprites[channel] : null;
+    const drawSize = size * 2.4;
+    const offset = (drawSize - size) * 0.5;
+
+    ctx.save();
+    if (sprite && (channel === 'food' || channel === 'alarm')) {
+      ctx.globalCompositeOperation = 'lighter';
+    }
 
     for (const [key, strength] of map.entries()) {
       if (strength <= minThreshold) continue;
@@ -201,15 +238,23 @@ class PheromoneGrid {
       const wx = col * size;
       const wy = row * size;
 
-      if (viewport && (wx + size < viewport.minX || wx > viewport.maxX ||
-          wy + size < viewport.minY || wy > viewport.maxY)) {
+      if (viewport && (wx + drawSize < viewport.minX || wx - drawSize > viewport.maxX ||
+          wy + drawSize < viewport.minY || wy - drawSize > viewport.maxY)) {
         continue;
       }
 
       const alpha = Math.min(maxDisplayAlpha, (strength / maxVal) * maxDisplayAlpha * 1.4);
-      ctx.fillStyle = `${rgbaPrefix}${alpha.toFixed(3)})`;
-      ctx.fillRect(wx, wy, size, size);
+      if (sprite && ctx.drawImage) {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, wx - offset, wy - offset, drawSize, drawSize);
+      } else {
+        ctx.fillStyle = `${rgbaPrefix}${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(wx + size * 0.5, wy + size * 0.5, size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+    ctx.restore();
   }
 
   draw(ctx, viewport = null) {
