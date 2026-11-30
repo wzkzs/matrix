@@ -17,10 +17,13 @@
         <button id="btn-bird" class="species-btn" data-species="bird" title="放置飞鸟">🐦 鸟</button>
         <button id="btn-anteater" class="species-btn" data-species="anteater" title="放置食蚁兽">🦡 食蚁兽</button>
         <button id="btn-snake" class="species-btn" data-species="snake" title="放置蛇">🐍 蛇</button>
+        <button id="btn-hawk" class="species-btn" data-species="hawk" title="放置空中猛禽：雄鹰（捕食蛇与飞鸟）">🦅 鹰</button>
         <span class="toolbar-divider"></span>
         <button id="btn-food" class="species-btn tool-btn" data-species="food" title="撒下浆果植物群">🌱 食物</button>
         <button id="btn-rock" class="species-btn tool-btn" data-species="rock" title="点击放置或移除岩石障碍">🪨 岩石</button>
-        <button id="btn-inspect" class="species-btn tool-btn" data-species="inspect" title="点击生物或蚁巢查看详情（Alt+点击也可）">🔍 观察</button>
+        <button id="btn-meteor" class="species-btn god-btn" data-species="meteor" title="空降陨石冲击波！焦土随后将孕育新植物">☄️ 陨石</button>
+        <button id="btn-mutagen" class="species-btn god-btn" data-species="mutagen" title="释放辐射变异波，令范围内生物基因跃迁并觉醒稀有特性">🧬 变异波</button>
+        <button id="btn-inspect" class="species-btn tool-btn" data-species="inspect" title="点击生物或蚁巢查看详情与实验干预（Alt+点击也可）">🔍 观察</button>
       </div>
 
       <div class="game-controls">
@@ -34,6 +37,7 @@
         <button id="btn-speed" class="control-btn" title="切换模拟倍速 (快捷键 1/2/3)">⏩ 1x</button>
         <button id="btn-rain" class="control-btn" title="召唤一场人工降雨促进植物生长">🌧️ 降雨</button>
         <button id="btn-pheromone" class="control-btn" title="切换信息素图层 (快捷键 P)">🧪 信息素: 全部</button>
+        <button id="btn-sound" class="control-btn" title="开启/关闭程序化生态音效">🔇 静音</button>
         <button id="btn-stats-toggle" class="control-btn" title="开关种群与基因进化曲线 (快捷键 C)">📊 曲线</button>
         <button id="btn-zen" class="control-btn" title="隐藏浮动面板纯享观察 (快捷键 H)">👁️ 纯净</button>
         <button id="btn-pause" class="control-btn primary-btn">⏸️ 暂停 (空格)</button>
@@ -57,22 +61,31 @@
           <span><i style="background:#4B7BEC"></i>鸟</span>
           <span><i style="background:#94a3b8"></i>食蚁兽×5</span>
           <span><i style="background:#22c55e"></i>蛇×5</span>
+          <span><i style="background:#f59e0b"></i>鹰×6</span>
           <span><i style="background:#4ecdc4"></i>植物×0.5</span>
         </div>
         <div id="gene-summary" class="gene-summary"></div>
       </section>
 
-      <!-- 左上角：生物/蚁巢观察器 -->
+      <!-- 左上角：生物/蚁巢观察器 + 实验干预台 -->
       <section id="inspector-panel" class="floating-panel inspector-panel hidden">
         <div class="panel-header">
-          <span>🔍 个体观察器</span>
+          <span>🔍 个体观察与实验台</span>
           <button id="btn-close-inspector" class="icon-close-btn" title="关闭">✕</button>
         </div>
         <div id="inspector-body" class="inspector-body"></div>
+        <div id="inspector-lab-actions" class="inspector-lab-actions">
+          <button id="btn-lab-feed" class="control-btn lab-btn" title="补充能量与生命">🍎 投喂</button>
+          <button id="btn-lab-mutate" class="control-btn lab-btn purple" title="诱导基因突变与觉醒新特性">🧬 变异</button>
+          <button id="btn-lab-breed" class="control-btn lab-btn green" title="立即繁育后代">🥚 促繁</button>
+        </div>
         <div class="inspector-actions">
           <button id="btn-follow-inspected" class="control-btn small-btn">🎯 跟随视角 (F)</button>
         </div>
       </section>
+
+      <!-- 左下角：实时生态纪事（点击可跳转至事件焦点） -->
+      <div id="chronicle-list" class="chronicle-list"></div>
 
       <!-- 右下角：世界小地图 -->
       <div class="minimap-box" title="点击或拖拽小地图快速跳转视角">
@@ -87,6 +100,7 @@
         <span class="stat">🐦 鸟: <span id="count-bird">0</span></span>
         <span class="stat">🦡 食蚁兽: <span id="count-anteater">0</span></span>
         <span class="stat">🐍 蛇: <span id="count-snake">0</span></span>
+        <span class="stat">🦅 鹰: <span id="count-hawk">0</span></span>
         <span class="stat">🌱 植物: <span id="count-plant">0</span></span>
       </div>
       <div class="env-status">

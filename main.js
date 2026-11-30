@@ -7,11 +7,13 @@ let dpr = 1;
 
 let isPaused = false;
 let simSpeed = 1;
-let selectedTool = 'ant'; // 'ant' | 'bird' | 'anteater' | 'snake' | 'food' | 'rock' | 'inspect'
+let selectedTool = 'ant'; // 'ant'|'bird'|'anteater'|'snake'|'hawk'|'food'|'rock'|'meteor'|'mutagen'|'inspect'
 let spawnBatchSize = 1;   // 1 | 5 | 12
 let currentPreset = 'balanced';
 let generation = 0;
 let simTick = 0;
+let highestLoggedGen = 0;
+let prevWeatherType = 'clear';
 
 let camera = {
   x: 0,
@@ -36,6 +38,7 @@ let statsTracker = null;
 const antSpatialGrid = new SpatialGrid(100);
 const birdSpatialGrid = new SpatialGrid(120);
 const predatorSpatialGrid = new SpatialGrid(140);
+const hawkSpatialGrid = new SpatialGrid(180);
 
 // 观察与追踪状态
 let inspectedEntity = null;
@@ -120,10 +123,13 @@ function loadPreset(presetKey = 'balanced') {
   antNests = [];
   generation = 0;
   simTick = 0;
+  highestLoggedGen = 0;
+  prevWeatherType = 'clear';
   inspectedEntity = null;
   isFollowingInspected = false;
   if (particles) particles.clear();
   if (statsTracker) statsTracker.reset();
+  if (typeof Chronicle !== 'undefined') Chronicle.reset();
 
   world = new World(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
   world.init();
@@ -145,10 +151,18 @@ function loadPreset(presetKey = 'balanced') {
       world.spawnPlant(cx + Math.cos(a) * 140, cy + Math.sin(a) * 120, 'berry', true);
     }
     // 鸟群
-    spawnFlock(cx - 60, cy - 190, 14);
-    // 捕食者（放在适合其猎物的生态位附近）
-    spawnCreature(cx - 340, cy + 160, 'anteater', 2);
-    spawnCreature(cx + 80, cy - 220, 'snake', 2);
+    spawnFlock(cx - 60, cy - 190, 16);
+    // 捕食者（蛇分散在灌木草丛中隐蔽伏击，雄鹰成对巡弋高空）
+    spawnCreature(cx - 260, cy + 90, 'anteater', 2);
+    for (let i = 0; i < 3; i++) {
+      const bush = world.bushes[i % Math.max(1, world.bushes.length)];
+      const sx = bush ? bush.x : cx + (i - 1) * 260;
+      const sy = bush ? bush.y : cy - 160;
+      spawnCreature(sx, sy, 'snake', 1);
+    }
+    spawnCreature(cx - 320, cy - 300, 'hawk', 1);
+    spawnCreature(cx + 320, cy - 280, 'hawk', 1);
+    Chronicle.log('🌿 平衡生态已开启，5 大物种与自然地形共存演化', cx, cy);
   } else if (presetKey === 'antwar') {
     // 双蚁群绕石竞食实验
     world.addRock(cx, cy - 55, 34);
@@ -159,8 +173,9 @@ function loadPreset(presetKey = 'balanced') {
       world.spawnPlant(cx + (Math.random() - 0.5) * 140, cy + (Math.random() - 0.5) * 260, 'berry', true);
     }
     spawnCreature(cx, cy - 320, 'anteater', 2);
+    Chronicle.log('⚔️ 双蚁群争霸开始！兵蚁将在浆果带展开领地冲突', cx, cy);
   } else if (presetKey === 'ambush') {
-    // 鸟群与草丛伏击蛇
+    // 鸟群与草丛伏击蛇 + 高空雄鹰
     spawnFlock(cx - 180, cy - 120, 22);
     spawnFlock(cx + 180, cy + 100, 10);
     for (let i = 0; i < 5; i++) {
@@ -169,8 +184,10 @@ function loadPreset(presetKey = 'balanced') {
       const sy = bush ? bush.y : cy + (Math.random() - 0.5) * 400;
       spawnCreature(sx, sy, 'snake', 1);
     }
+    spawnCreature(cx, cy - 260, 'hawk', 1);
+    Chronicle.log('🐍 飞鸟与伏击：毒蛇潜伏草丛，雄鹰巡弋高空', cx, cy);
   } else {
-    // sandbox: 空白生态仅保留地形与植物
+    Chronicle.log('🧪 空白沙盒就绪，点击地图自由投放物种或神力', cx, cy);
   }
 
   if (statsTracker) {
@@ -282,14 +299,42 @@ function setupEventListeners() {
     zenBtn.addEventListener('click', toggleZenMode);
   }
 
-  // 观察面板按钮
+  // 观察面板与实验台按钮
   const followBtn = document.getElementById('btn-follow-inspected');
-  if (followBtn) {
-    followBtn.addEventListener('click', toggleFollowInspected);
-  }
+  if (followBtn) followBtn.addEventListener('click', toggleFollowInspected);
+
   const closeInspBtn = document.getElementById('btn-close-inspector');
-  if (closeInspBtn) {
-    closeInspBtn.addEventListener('click', clearInspection);
+  if (closeInspBtn) closeInspBtn.addEventListener('click', clearInspection);
+
+  const feedLabBtn = document.getElementById('btn-lab-feed');
+  if (feedLabBtn) feedLabBtn.addEventListener('click', labFeedInspected);
+
+  const mutateLabBtn = document.getElementById('btn-lab-mutate');
+  if (mutateLabBtn) mutateLabBtn.addEventListener('click', labMutateInspected);
+
+  const breedLabBtn = document.getElementById('btn-lab-breed');
+  if (breedLabBtn) breedLabBtn.addEventListener('click', labBreedInspected);
+
+  const soundBtn = document.getElementById('btn-sound');
+  if (soundBtn) soundBtn.addEventListener('click', toggleSoundFX);
+
+  const chronicleEl = document.getElementById('chronicle-list');
+  if (chronicleEl) {
+    chronicleEl.addEventListener('click', e => {
+      const item = e.target.closest('.chronicle-item');
+      if (!item) return;
+      const idx = parseInt(item.dataset.evIdx, 10);
+      const ev = Chronicle.events[idx];
+      if (!ev || ev.x === null || ev.y === null) return;
+      isFollowingInspected = false;
+      camera.x = ev.x - logicalWidth / (2 * camera.zoom);
+      camera.y = ev.y - logicalHeight / (2 * camera.zoom);
+      if (ev.target && ev.target.isAlive !== false) {
+        inspectedEntity = ev.target;
+        isFollowingInspected = true;
+        updateInspectorUI();
+      }
+    });
   }
 
   // 预设切换
@@ -581,8 +626,104 @@ function applyToolAtScreen(sx, sy, count = 1) {
     return;
   }
 
+  if (selectedTool === 'meteor') {
+    triggerMeteorStrike(worldPos.x, worldPos.y);
+    return;
+  }
+
+  if (selectedTool === 'mutagen') {
+    triggerMutagenPulse(worldPos.x, worldPos.y);
+    return;
+  }
+
   spawnCreature(worldPos.x, worldPos.y, selectedTool, count);
   updateStatusBar();
+}
+
+function triggerMeteorStrike(wx, wy) {
+  const blastR = 165;
+  const innerR = 52;
+  world.addScorchMark(wx, wy, 95);
+
+  if (particles) {
+    particles.emitRing(wx, wy, 'rgba(251, 146, 60, 0.9)', blastR, 30, 3);
+    particles.emitRing(wx, wy, 'rgba(254, 240, 138, 0.85)', 85, 22, 2);
+    particles.emitSpark(wx, wy, '#f97316', 22, 3.8, 3.2, 32);
+  }
+
+  // 清除中心岩石与植物，并在焦土上留下丰富营养点以便后续生态演替再生
+  world.rocks = world.rocks.filter(r => Math.hypot(r.x - wx, r.y - wy) > innerR + r.radius * 0.5);
+  for (let i = world.plants.length - 1; i >= 0; i--) {
+    const p = world.plants[i];
+    if (Math.hypot(p.x - wx, p.y - wy) < innerR + 15) {
+      world.plants.splice(i, 1);
+    }
+  }
+  for (let k = 0; k < 4; k++) {
+    const a = (Math.PI * 2 * k) / 4 + Math.random() * 0.5;
+    const d = 22 + Math.random() * 45;
+    world.addNutrientSpot(wx + Math.cos(a) * d, wy + Math.sin(a) * d, 3);
+  }
+
+  // 冲击波推飞生物并造成中心灼伤
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive || c.isInsideNest) continue;
+    const dx = c.x - wx;
+    const dy = c.y - wy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < blastR) {
+      const ratio = 1 - dist / blastR;
+      const nx = dist > 1 ? dx / dist : Math.cos(i);
+      const ny = dist > 1 ? dy / dist : Math.sin(i);
+      c.x += nx * ratio * 55;
+      c.y += ny * ratio * 55;
+      c.vx = nx;
+      c.vy = ny;
+      if (dist < innerR) {
+        c.takeDamage(28 * ratio + 10, particles);
+      }
+    }
+  }
+
+  SoundFX.playMeteor();
+  Chronicle.log('☄️ 陨石坠落轰击大地！焦土将孕育新一轮物种演替', wx, wy);
+}
+
+function triggerMutagenPulse(wx, wy) {
+  const pulseR = 155;
+  if (particles) {
+    particles.emitRing(wx, wy, 'rgba(192, 132, 252, 0.9)', pulseR, 34, 2.8);
+    particles.emitRing(wx, wy, 'rgba(232, 121, 249, 0.75)', 85, 24, 2.0);
+    particles.emitSpark(wx, wy, '#c084fc', 16, 2.4, 2.6, 26);
+  }
+
+  let affected = 0;
+  let lastTarget = null;
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive) continue;
+    if (Math.hypot(c.x - wx, c.y - wy) <= pulseR) {
+      c.forceMutate(particles);
+      c.reproductionCooldown = Math.floor(c.reproductionCooldown * 0.3);
+      affected++;
+      lastTarget = c;
+    }
+  }
+  for (let i = 0; i < antNests.length; i++) {
+    const n = antNests[i];
+    if (Math.hypot(n.x - wx, n.y - wy) <= pulseR) {
+      n.colonyGene = GeneUtils.mutate(n.colonyGene, 0.9, 0.3, 0.6);
+      GeneUtils.grantRandomTrait(n.colonyGene);
+    }
+  }
+
+  SoundFX.playMutate();
+  if (affected > 0) {
+    Chronicle.log(`🧬 辐射变异波触发！${affected} 只生物基因发生跃迁`, wx, wy, lastTarget);
+  } else {
+    Chronicle.log('🧬 释放变异脉冲（范围内暂无生物）', wx, wy);
+  }
 }
 
 function inspectAtScreen(sx, sy) {
@@ -686,7 +827,53 @@ function togglePheromoneDisplay() {
 function triggerWeatherRain() {
   if (!world) return;
   world.triggerRain(780);
+  Chronicle.log('🌧️ 召唤人工降雨！大地植物加速滋长，信息素逐渐冲淡', world.baseWidth / 2, world.baseHeight / 2);
   updateStatusBar();
+}
+
+function toggleSoundFX() {
+  const on = SoundFX.toggle();
+  const btn = document.getElementById('btn-sound');
+  if (btn) {
+    btn.textContent = on ? '🔊 音效' : '🔇 静音';
+    btn.classList.toggle('active', on);
+  }
+}
+
+function labFeedInspected() {
+  if (!inspectedEntity || inspectedEntity instanceof AntNest || !inspectedEntity.isAlive) return;
+  inspectedEntity.energy = Math.min(CONFIG.INITIAL_ENERGY * 2.2, inspectedEntity.energy + 95);
+  inspectedEntity.hp = Math.min(inspectedEntity.maxHp, inspectedEntity.hp + 35);
+  if (particles) {
+    particles.emitSpark(inspectedEntity.x, inspectedEntity.y, '#4ade80', 8, 1.8, 2.4, 22);
+  }
+  updateInspectorUI();
+}
+
+function labMutateInspected() {
+  if (!inspectedEntity || inspectedEntity instanceof AntNest || !inspectedEntity.isAlive) return;
+  const newTrait = inspectedEntity.forceMutate(particles);
+  SoundFX.playMutate();
+  if (newTrait && MUTATION_TRAITS[newTrait]) {
+    const t = MUTATION_TRAITS[newTrait];
+    Chronicle.log(`🧬 ${SPECIES[inspectedEntity.type].icon} #${inspectedEntity.id} 觉醒特性【${t.icon}${t.name}】`, inspectedEntity.x, inspectedEntity.y, inspectedEntity);
+  }
+  updateInspectorUI();
+}
+
+function labBreedInspected() {
+  if (!inspectedEntity || inspectedEntity instanceof AntNest || !inspectedEntity.isAlive) return;
+  if (inspectedEntity.type === 'ant') return;
+  if (inspectedEntity.reproduce && creatures.length < CONFIG.MAX_CREATURES) {
+    inspectedEntity.energy = Math.max(inspectedEntity.energy, CONFIG.REPRODUCTION_THRESHOLD * 1.4);
+    const child = inspectedEntity.reproduce();
+    if (child) {
+      creatures.push(child);
+      if (particles) particles.emitHeart(inspectedEntity.x, inspectedEntity.y);
+      SoundFX.playChirp();
+    }
+  }
+  updateInspectorUI();
 }
 
 function toggleStatsPanel() {
@@ -749,6 +936,9 @@ function spawnCreature(x, y, type, count = 1) {
         creatures.push(new Snake(p.x, p.y));
         break;
       }
+      case 'hawk':
+        creatures.push(new Hawk(spawnX, spawnY));
+        break;
     }
   }
 }
@@ -788,7 +978,7 @@ function findNearestNest(x, y, maxDistance = Infinity) {
 
 // ==================== 状态栏与 UI 刷新 ====================
 function updateStatusBar() {
-  const counts = { ant: 0, bird: 0, anteater: 0, snake: 0 };
+  const counts = { ant: 0, bird: 0, anteater: 0, snake: 0, hawk: 0 };
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
     if (c.isAlive && counts.hasOwnProperty(c.type)) {
@@ -800,6 +990,8 @@ function updateStatusBar() {
   document.getElementById('count-bird').textContent = counts.bird;
   document.getElementById('count-anteater').textContent = counts.anteater;
   document.getElementById('count-snake').textContent = counts.snake;
+  const hawkEl = document.getElementById('count-hawk');
+  if (hawkEl) hawkEl.textContent = counts.hawk;
 
   const plantEl = document.getElementById('count-plant');
   if (plantEl && world) plantEl.textContent = world.getPlantCount();
@@ -887,11 +1079,13 @@ function stepSimulation() {
   const birds = [];
   const anteaters = [];
   const snakes = [];
+  const hawks = [];
   const predators = [];
 
   antSpatialGrid.clear();
   birdSpatialGrid.clear();
   predatorSpatialGrid.clear();
+  hawkSpatialGrid.clear();
 
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
@@ -910,10 +1104,24 @@ function stepSimulation() {
       snakes.push(c);
       predators.push(c);
       predatorSpatialGrid.insert(c);
+    } else if (c.type === 'hawk') {
+      hawks.push(c);
+      predators.push(c);
+      hawkSpatialGrid.insert(c);
     }
   }
 
   const antPredators = [...predators, ...birds];
+
+  // 天气变化播报
+  if (world && world.weather !== prevWeatherType) {
+    prevWeatherType = world.weather;
+    if (world.weather === 'rain') {
+      Chronicle.log('🌧️ 自然降雨降临，植物加速生长', world.baseWidth / 2, world.baseHeight / 2, null, 'weather', 12000);
+    } else if (world.weather === 'drought') {
+      Chronicle.log('🔥 干旱气候来袭，食物减少、自然选择加剧', world.baseWidth / 2, world.baseHeight / 2, null, 'weather', 12000);
+    }
+  }
 
   // 更新生物
   for (let i = 0; i < creatures.length; i++) {
@@ -922,18 +1130,22 @@ function stepSimulation() {
 
     if (creature.type === 'ant') {
       const nest = findNearestNest(creature.nestX, creature.nestY, 24);
-      const localNeighbors = antSpatialGrid.queryRadius(creature.x, creature.y, creature.size * 3.2);
+      const localNeighbors = antSpatialGrid.queryRadius(creature.x, creature.y, creature.getEffectivePerception() * 0.8);
       creature.update(world, pheromoneGrid, antPredators, localNeighbors, nest, particles);
     } else if (creature.type === 'bird') {
       const localFlock = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.perceptionRadius);
       const localAnts = antSpatialGrid.queryRadius(creature.x, creature.y, creature.perceptionRadius);
       creature.update(world, localFlock, localAnts, predators, particles, birds);
     } else if (creature.type === 'anteater') {
-      const localAnts = antSpatialGrid.queryRadius(creature.x, creature.y, creature.gene.perception);
+      const localAnts = antSpatialGrid.queryRadius(creature.x, creature.y, creature.getEffectivePerception());
       creature.update(world, localAnts, pheromoneGrid, antNests, anteaters, particles);
     } else if (creature.type === 'snake') {
-      const localBirds = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.gene.perception * 3.8);
+      const localBirds = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.getEffectivePerception() * 3.8);
       creature.update(world, localBirds, snakes, particles);
+    } else if (creature.type === 'hawk') {
+      const localSnakes = predatorSpatialGrid.queryRadius(creature.x, creature.y, creature.getEffectivePerception());
+      const localBirds = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.getEffectivePerception());
+      creature.update(world, localSnakes, localBirds, hawks, particles);
     }
   }
 
@@ -972,6 +1184,7 @@ function stepSimulation() {
     }
     if (res && res.newNest) {
       newNests.push(res.newNest);
+      Chronicle.log(`🏰 蚁巢 #${nest.id} 繁盛分巢！新蚁巢 #${res.newNest.id} 诞生`, res.newNest.x, res.newNest.y, res.newNest, `swarm-${nest.id}`, 8000);
       // 派出 4 只随从蚁护送新蚁后
       for (let k = 0; k < 4; k++) {
         const a = (Math.PI * 2 * k) / 4;
@@ -993,7 +1206,7 @@ function stepSimulation() {
   }
 
   // 处理繁殖（支持有性伴侣配对后与孤立孤雌兜底）
-  handleReproduction(birds, anteaters, snakes);
+  handleReproduction(birds, anteaters, snakes, hawks);
 
   // 死亡检测与尸体养分循环
   for (let i = 0; i < creatures.length; i++) {
@@ -1008,19 +1221,28 @@ function stepSimulation() {
   creatures = creatures.filter(c => c.isAlive && !isNaN(c.x) && !isNaN(c.y));
   updateGeneration();
 
+  if (generation > highestLoggedGen && generation >= 3) {
+    highestLoggedGen = generation;
+    const pioneer = creatures.find(c => c.generation === generation);
+    if (pioneer) {
+      Chronicle.log(`✨ 进化突破！第 ${generation} 代 ${SPECIES[pioneer.type].icon}${SPECIES[pioneer.type].name} 诞生`, pioneer.x, pioneer.y, pioneer);
+    }
+  }
+
   if (statsTracker) {
     statsTracker.record(simTick, creatures, world ? world.getPlantCount() : 0, generation);
   }
 }
 
-function handleReproduction(birds, anteaters, snakes) {
+function handleReproduction(birds, anteaters, snakes, hawks) {
   if (creatures.length >= CONFIG.MAX_CREATURES) return;
 
   const newCreatures = [];
   const counts = {
     bird: birds.length,
     anteater: anteaters.length,
-    snake: snakes.length
+    snake: snakes.length,
+    hawk: hawks.length
   };
 
   for (let i = 0; i < creatures.length; i++) {
@@ -1107,20 +1329,21 @@ function draw() {
     nest.draw(ctx);
   }
 
-  // 分层绘制：地表生物（蚂蚁、蛇、食蚁兽） -> 飞鸟地面投影 -> 树冠 -> 飞鸟 -> 粒子
+  // 分层绘制：地表生物（蚂蚁、蛇、食蚁兽） -> 空中阴影（鸟、鹰） -> 树冠 -> 飞鸟/雄鹰 -> 传奇皇冠 -> 粒子
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
-    if (!c.isAlive || c.type === 'bird') continue;
+    if (!c.isAlive || c.type === 'bird' || c.type === 'hawk') continue;
     if (c.x + 60 < viewport.minX || c.x - 60 > viewport.maxX ||
         c.y + 60 < viewport.minY || c.y - 60 > viewport.maxY) continue;
     c.draw(ctx);
+    if (c.isChampion && c.isChampion()) drawChampionCrown(c);
   }
 
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
-    if (!c.isAlive || c.type !== 'bird') continue;
-    if (c.x + 45 < viewport.minX || c.x - 45 > viewport.maxX ||
-        c.y + 45 < viewport.minY || c.y - 45 > viewport.maxY) continue;
+    if (!c.isAlive || (c.type !== 'bird' && c.type !== 'hawk')) continue;
+    if (c.x + 55 < viewport.minX || c.x - 55 > viewport.maxX ||
+        c.y + 55 < viewport.minY || c.y - 55 > viewport.maxY) continue;
     if (c.drawShadow) c.drawShadow(ctx);
   }
 
@@ -1130,10 +1353,11 @@ function draw() {
 
   for (let i = 0; i < creatures.length; i++) {
     const c = creatures[i];
-    if (!c.isAlive || c.type !== 'bird') continue;
-    if (c.x + 45 < viewport.minX || c.x - 45 > viewport.maxX ||
-        c.y + 45 < viewport.minY || c.y - 45 > viewport.maxY) continue;
+    if (!c.isAlive || (c.type !== 'bird' && c.type !== 'hawk')) continue;
+    if (c.x + 55 < viewport.minX || c.x - 55 > viewport.maxX ||
+        c.y + 55 < viewport.minY || c.y - 55 > viewport.maxY) continue;
     c.draw(ctx);
+    if (c.isChampion && c.isChampion()) drawChampionCrown(c);
   }
 
   if (particles) {
@@ -1171,6 +1395,22 @@ function draw() {
   }
 }
 
+function drawChampionCrown(c) {
+  ctx.save();
+  const r = (c.size || 8) + 4;
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#facc15';
+  ctx.font = '10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('👑', c.x, c.y - r - 2);
+  ctx.restore();
+}
+
 function drawInspectReticle(entity) {
   ctx.save();
   const r = (entity.size || 16) + 8;
@@ -1181,11 +1421,14 @@ function drawInspectReticle(entity) {
   ctx.arc(entity.x, entity.y, r, 0, Math.PI * 2);
   ctx.stroke();
 
-  if (entity.gene && entity.gene.perception) {
+  const perc = entity.getEffectivePerception
+    ? entity.getEffectivePerception()
+    : (entity.gene && entity.gene.perception);
+  if (perc) {
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
     ctx.lineWidth = 1 / camera.zoom;
     ctx.beginPath();
-    ctx.arc(entity.x, entity.y, entity.gene.perception, 0, Math.PI * 2);
+    ctx.arc(entity.x, entity.y, perc, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -1213,7 +1456,13 @@ function drawDragPreview() {
   ctx.fillStyle = '#fff';
   ctx.strokeStyle = '#000';
   ctx.lineWidth = 3;
-  const label = selectedTool === 'food' ? `🌱 ×${dragState.count * 2}` : `×${dragState.count}`;
+  const label = selectedTool === 'food'
+    ? `🌱 ×${dragState.count * 2}`
+    : selectedTool === 'meteor'
+      ? '☄️ 陨石轰击'
+      : selectedTool === 'mutagen'
+        ? '🧬 基因变异波'
+        : `×${dragState.count}`;
   ctx.strokeText(label, dragState.currentX + 20, dragState.currentY - 18);
   ctx.fillText(label, dragState.currentX + 20, dragState.currentY - 18);
   ctx.restore();

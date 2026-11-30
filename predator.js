@@ -202,7 +202,7 @@ class Anteater extends Predator {
       }
     } else if (this.huntCooldown === 0 && pheromoneGrid) {
       // 嗅探蚂蚁信息素轨迹或靠近有储粮的蚁巢
-      const trail = pheromoneGrid.sniffTrail(this.x, this.y, 4);
+      const trail = pheromoneGrid.sniffTrail(this.x, this.y, 6);
       if (trail) {
         this.stateLabel = '嗅迹追踪';
         this.moveTowards(trail.x, trail.y, 0.14);
@@ -831,6 +831,273 @@ class Snake extends Predator {
       ctx.moveTo(segmentSize * 1.75, 0);
       ctx.lineTo(segmentSize * 2.05, segmentSize * 0.28);
       ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * 鹰类 - 空中顶级捕食者：高空盘旋巡航、锁定蛇与落单飞鸟、极速俯冲捕猎
+ */
+class Hawk extends Predator {
+  constructor(x, y, gene = null) {
+    super(x, y, 'hawk', gene);
+    this.energy = CONFIG.INITIAL_ENERGY * 1.45;
+    this.state = 'soar'; // 'soar' | 'dive' | 'perch' | 'recover'
+    this.stateTimer = 0;
+    this.diveTarget = null;
+    this.perchedTree = null;
+    this.wingPhase = Math.random() * Math.PI * 2;
+    this.circleDir = Math.random() < 0.5 ? 1 : -1;
+  }
+
+  getSizeDivisor() {
+    return 6;
+  }
+
+  update(world, snakes = [], birds = [], allHawks = [], particles = null) {
+    if (!this.isAlive) return;
+
+    this.updateLifecycle();
+    if (this.huntCooldown > 0) this.huntCooldown--;
+    this.updateReproductionTimers();
+
+    const light = world.getLightInfo ? world.getLightInfo() : { isNight: false };
+
+    if (this.state === 'perch') {
+      this.stateTimer--;
+      this.stateLabel = '高枝栖息';
+      this.consumeEnergy(0.22, 0, 0.003);
+      if (this.stateTimer <= 0 || (!light.isNight && this.energy < CONFIG.INITIAL_ENERGY * 1.15)) {
+        this.state = 'soar';
+        this.perchedTree = null;
+        const a = Math.random() * Math.PI * 2;
+        this.vx = Math.cos(a);
+        this.vy = Math.sin(a);
+      }
+      return;
+    }
+
+    if (this.state === 'recover') {
+      this.stateTimer--;
+      this.stateLabel = '盘旋休整';
+      this.circleSoar(0.025);
+      this.move(0.75);
+      this.wingPhase += 0.14;
+      this.consumeEnergy(0.6, 0.0015, 0.006);
+      if (this.stateTimer <= 0) {
+        if (light.isNight && world.getNearestTree) {
+          const tree = world.getNearestTree(this.x, this.y, 400);
+          if (tree) {
+            this.perchedTree = tree;
+            this.x = tree.x;
+            this.y = tree.y;
+            this.state = 'perch';
+            this.stateTimer = 260;
+            return;
+          }
+        }
+        this.state = 'soar';
+      }
+      return;
+    }
+
+    // 成熟伴侣求偶
+    if (this.state === 'soar' && this.tryMateSeek(allHawks, particles)) {
+      this.move(0.95);
+      this.wingPhase += 0.18;
+      this.consumeEnergy(0.85, 0.002, 0.007);
+      return;
+    }
+
+    if (this.state === 'dive') {
+      this.stateTimer--;
+      this.stateLabel = '高速俯冲';
+      if (particles && this.stateTimer % 2 === 0) {
+        particles.emitAfterimage(this.x, this.y, this.size * 0.48, 'rgba(245, 158, 11, 0.28)');
+      }
+
+      if (!this.diveTarget || !this.diveTarget.isAlive || this.stateTimer <= 0) {
+        this.state = 'recover';
+        this.stateTimer = 95;
+        this.diveTarget = null;
+        return;
+      }
+
+      this.moveTowards(this.diveTarget.x, this.diveTarget.y, 0.28);
+      this.move(1.75);
+      this.wingPhase += 0.35;
+      this.consumeEnergy(1.4, 0.0025, 0.008);
+
+      const catchRadius = this.size + (this.diveTarget.size || 8) + 4;
+      if (this.distanceTo(this.diveTarget) <= catchRadius) {
+        const gain = this.diveTarget.type === 'snake' ? 1.1 : 0.9;
+        const caughtType = this.diveTarget.type;
+        if (this.catchPrey(this.diveTarget, gain, particles)) {
+          this.huntCooldown = caughtType === 'snake' ? 460 : 320;
+          this.state = 'recover';
+          this.stateTimer = 170;
+          this.diveTarget = null;
+          if (particles) {
+            particles.emitRing(this.x, this.y, 'rgba(251, 191, 36, 0.65)', 30, 22, 1.6);
+          }
+          if (typeof Chronicle !== 'undefined' && caughtType === 'snake') {
+            Chronicle.log(`🦅 雄鹰高空俯冲捕获一条毒蛇！`, this.x, this.y, this, 'hawk-hunt', 5000);
+          }
+        }
+      }
+      return;
+    }
+
+    // 盘旋巡航状态 ('soar')
+    this.stateLabel = '高空巡航';
+    if (this.huntCooldown === 0 && !light.isNight && this.energy < CONFIG.INITIAL_ENERGY * 1.55) {
+      const scanRange = this.getEffectivePerception();
+      // 躲在灌木丛或草丛伏击的蛇不易被高空发现
+      const snakeTarget = this.findNearest(snakes, scanRange * 0.65, s => {
+        if (!s.isAlive) return false;
+        if (s.state === 'ambush' || (world.isInsideBush && world.isInsideBush(s.x, s.y))) return false;
+        const stealth = s.hasCamoTrait ? 0.55 : 1.0;
+        return this.distanceTo(s) <= scanRange * 0.65 * stealth;
+      });
+      const birdTarget = !snakeTarget
+        ? this.findNearest(birds, scanRange, b => b.isAlive && !b.perchedTree && (!b.hasCamoTrait || this.distanceTo(b) < scanRange * 0.6))
+        : null;
+
+      const target = snakeTarget || birdTarget;
+      if (target) {
+        this.diveTarget = target;
+        this.state = 'dive';
+        this.stateTimer = 95;
+        return;
+      }
+    }
+
+    // 夜间停歇于树梢
+    if (light.isNight && world.getNearestTree && Math.random() < 0.02) {
+      const tree = world.getNearestTree(this.x, this.y, 220);
+      if (tree && Math.hypot(tree.x - this.x, tree.y - this.y) < tree.canopyRadius + 20) {
+        this.perchedTree = tree;
+        this.x = tree.x;
+        this.y = tree.y;
+        this.state = 'perch';
+        this.stateTimer = 280;
+        return;
+      }
+    }
+
+    this.circleSoar(0.018);
+    this.move(0.9);
+    this.wingPhase += 0.14;
+    this.consumeEnergy(0.56, 0.0014, 0.005);
+  }
+
+  circleSoar(turnRate = 0.02) {
+    const cur = Math.atan2(this.vy, this.vx);
+    const next = cur + this.circleDir * turnRate + (Math.random() - 0.5) * 0.04;
+    if (Math.random() < 0.005) this.circleDir *= -1;
+    this.vx = Math.cos(next);
+    this.vy = Math.sin(next);
+  }
+
+  reproduce() {
+    return this.reproduceChild(Hawk);
+  }
+
+  drawShadow(ctx) {
+    if (!this.isAlive) return;
+    const alt = this.state === 'perch' ? 4 : this.state === 'dive' ? 12 : 24;
+    const s = this.size * (this.state === 'perch' ? 0.6 : 0.78);
+    ctx.save();
+    ctx.translate(this.x + alt * 0.78, this.y + alt);
+    const angle = Math.atan2(this.vy, this.vx);
+    ctx.rotate(angle);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.9, s * 1.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  draw(ctx) {
+    if (!this.isAlive) return;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    const angle = Math.atan2(this.vy, this.vx);
+    ctx.rotate(angle);
+
+    const s = this.size;
+    const darkBrown = shiftHexHue('#78350f', this.gene.hueShift || 0, -4);
+    const lightGold = shiftHexHue('#f59e0b', this.gene.hueShift || 0, 6);
+
+    if (this.state === 'perch') {
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.1, 0, s * 0.85, s * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(s * 0.65, 0, s * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const diving = this.state === 'dive';
+      const flap = diving ? -0.45 : Math.sin(this.wingPhase) * 0.35;
+      const wingSpan = s * (diving ? 0.95 : 1.55 + flap * 0.45);
+      const sweep = -s * (diving ? 0.95 : 0.45);
+
+      // 扇形栗色尾羽
+      ctx.fillStyle = darkBrown;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0);
+      ctx.lineTo(-s * 1.45, -s * 0.48);
+      ctx.lineTo(-s * 1.28, 0);
+      ctx.lineTo(-s * 1.45, s * 0.48);
+      ctx.closePath();
+      ctx.fill();
+
+      // 宽阔舒展雕翼
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.68, 0);
+      ctx.quadraticCurveTo(s * 0.25, -wingSpan * 0.72, sweep, -wingSpan);
+      ctx.quadraticCurveTo(-s * 0.62, -wingSpan * 0.45, -s * 0.62, 0);
+      ctx.quadraticCurveTo(-s * 0.62, wingSpan * 0.45, sweep, wingSpan);
+      ctx.quadraticCurveTo(s * 0.25, wingSpan * 0.72, s * 0.68, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // 翼尖深色飞羽纹
+      ctx.strokeStyle = darkBrown;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.1, -wingSpan * 0.45);
+      ctx.lineTo(sweep * 0.95, -wingSpan * 0.92);
+      ctx.moveTo(s * 0.1, wingSpan * 0.45);
+      ctx.lineTo(sweep * 0.95, wingSpan * 0.92);
+      ctx.stroke();
+
+      // 胸脊与白头海雕色头部
+      ctx.fillStyle = darkBrown;
+      ctx.beginPath();
+      ctx.ellipse(s * 0.15, 0, s * 0.75, s * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(s * 0.72, 0, s * 0.36, s * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 尖锐鹰喙
+      ctx.fillStyle = lightGold;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.0, -s * 0.12);
+      ctx.lineTo(s * 1.45, 0);
+      ctx.lineTo(s * 1.0, s * 0.12);
+      ctx.closePath();
+      ctx.fill();
     }
 
     ctx.restore();

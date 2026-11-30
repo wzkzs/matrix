@@ -9,15 +9,15 @@ class Bird extends Creature {
     this.vx *= speed;
     this.vy *= speed;
 
-    this.maxSpeed = this.gene.speed;
+    this.maxSpeed = this.gene.speed * this.speedTraitMult;
     this.maxForce = 0.12;
 
     this.separationWeight = 1.55;
     this.alignmentWeight = 1.05;
     this.cohesionWeight = 1.0;
 
-    this.perceptionRadius = this.gene.perception;
-    this.separationRadius = this.gene.perception * 0.42;
+    this.perceptionRadius = this.getEffectivePerception();
+    this.separationRadius = this.perceptionRadius * 0.42;
 
     // 状态机: 'flying' | 'perching' | 'taking_off'
     this.state = 'flying';
@@ -27,6 +27,13 @@ class Bird extends Creature {
     this.drinkCooldown = 0;
     this.wingPhase = Math.random() * Math.PI * 2;
     this.alertCooldown = 0;
+  }
+
+  applyGeneExpression() {
+    super.applyGeneExpression();
+    this.maxSpeed = this.gene.speed * this.speedTraitMult;
+    this.perceptionRadius = this.getEffectivePerception();
+    this.separationRadius = this.perceptionRadius * 0.42;
   }
 
   getSizeDivisor() {
@@ -137,10 +144,29 @@ class Bird extends Creature {
 
     const nearbyPredator = this.findNearbyPredator(predators, light);
     if (nearbyPredator) {
-      this.stateLabel = '逃离天敌';
-      const flee = this.flee(nearbyPredator);
-      ax += flee.x * 3.2;
-      ay += flee.y * 3.2;
+      // 大鸟群集体驱赶暴露的蛇（Mobbing），遇到鹰或小群时逃跑
+      const canMobSnake = nearbyPredator.type === 'snake' &&
+        nearbyPredator.state !== 'ambush' &&
+        birdsOrNeighbors.length >= 6 &&
+        this.stage === 'adult' &&
+        this.energy > CONFIG.INITIAL_ENERGY * 0.6;
+
+      if (canMobSnake) {
+        this.stateLabel = '群起驱蛇';
+        const dive = this.steerToward(nearbyPredator.x, nearbyPredator.y, 1.5);
+        ax += dive.x * 2.1;
+        ay += dive.y * 2.1;
+        if (this.distanceTo(nearbyPredator) < this.size + nearbyPredator.size + 6 && Math.random() < 0.18) {
+          nearbyPredator.takeDamage(3, particles);
+          nearbyPredator.vx = -nearbyPredator.vx;
+          nearbyPredator.vy = -nearbyPredator.vy;
+        }
+      } else {
+        this.stateLabel = '逃离天敌';
+        const flee = this.flee(nearbyPredator);
+        ax += flee.x * 3.2;
+        ay += flee.y * 3.2;
+      }
       if (particles && this.alertCooldown === 0) {
         this.alertCooldown = 90;
         particles.emitRing(this.x, this.y, 'rgba(250, 204, 21, 0.5)', 24, 18, 1.2);
@@ -445,12 +471,15 @@ class Bird extends Creature {
       if (!SPECIES.bird.predators.includes(predator.type)) continue;
 
       const dist = this.distanceTo(predator);
+      const camoMult = predator.hasCamoTrait ? 0.6 : 1.0;
       if (predator.type === 'snake' && predator.state === 'ambush') {
         const stealthMult = predator.isConcealed ? 0.2 : 0.3;
         const nightMult = light.isNight ? 0.75 : 1.0;
-        if (dist > this.perceptionRadius * stealthMult * nightMult) {
+        if (dist > this.perceptionRadius * stealthMult * nightMult * camoMult) {
           continue;
         }
+      } else if (dist > this.perceptionRadius * camoMult) {
+        continue;
       }
 
       if (dist < minDist) {

@@ -280,12 +280,13 @@ class StatsTracker {
     }
     this.tickCounter = 0;
 
-    const counts = { ant: 0, bird: 0, anteater: 0, snake: 0 };
+    const counts = { ant: 0, bird: 0, anteater: 0, snake: 0, hawk: 0 };
     const geneSums = {
       ant: { speed: 0, perception: 0, size: 0 },
       bird: { speed: 0, perception: 0, size: 0 },
       anteater: { speed: 0, perception: 0, size: 0 },
-      snake: { speed: 0, perception: 0, size: 0 }
+      snake: { speed: 0, perception: 0, size: 0 },
+      hawk: { speed: 0, perception: 0, size: 0 }
     };
 
     for (let i = 0; i < creatures.length; i++) {
@@ -317,6 +318,7 @@ class StatsTracker {
       bird: counts.bird,
       anteater: counts.anteater,
       snake: counts.snake,
+      hawk: counts.hawk,
       plant: plantsCount,
       maxGen: maxGeneration,
       avgGenes

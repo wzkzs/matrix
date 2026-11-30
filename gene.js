@@ -4,15 +4,15 @@ const GeneUtils = {
   createDefaultGene(speciesType) {
     const species = SPECIES[speciesType];
     if (!species) {
-      return { speed: 1, perception: 30, size: 1, hueShift: 0 };
+      return { speed: 1, perception: 30, size: 1, hueShift: 0, traits: [] };
     }
-    return { ...species.baseGene };
+    return { ...species.baseGene, traits: [] };
   },
 
   /**
-   * 基因变异（包含轻微自然个体差异与色相漂移）
+   * 基因变异（包含轻微自然个体差异、色相漂移与稀有特性觉醒）
    */
-  mutate(parentGene, mutationRate = CONFIG.MUTATION_RATE, mutationAmount = CONFIG.MUTATION_AMOUNT) {
+  mutate(parentGene, mutationRate = CONFIG.MUTATION_RATE, mutationAmount = CONFIG.MUTATION_AMOUNT, bonusTraitChance = 0.04) {
     const mutateValue = (value, minValue, maxValue) => {
       if (Math.random() < mutationRate) {
         const change = (Math.random() - 0.5) * 2 * mutationAmount;
@@ -28,12 +28,35 @@ const GeneUtils = {
       hueShift = Math.max(-42, Math.min(42, hueShift));
     }
 
+    const traits = [];
+    const parentTraits = Array.isArray(parentGene.traits) ? parentGene.traits : [];
+    for (let i = 0; i < parentTraits.length; i++) {
+      if (Math.random() < 0.88) traits.push(parentTraits[i]);
+    }
+    if (traits.length < 2 && Math.random() < bonusTraitChance) {
+      const keys = Object.keys(MUTATION_TRAITS);
+      const pick = keys[Math.floor(Math.random() * keys.length)];
+      if (!traits.includes(pick)) traits.push(pick);
+    }
+
     return {
       speed: mutateValue(parentGene.speed, 0.6, 12),
-      perception: mutateValue(parentGene.perception, 18, 220),
+      perception: mutateValue(parentGene.perception, 18, 260),
       size: mutateValue(parentGene.size, 0.4, 12),
-      hueShift
+      hueShift,
+      traits
     };
+  },
+
+  grantRandomTrait(gene) {
+    const traits = Array.isArray(gene.traits) ? [...gene.traits] : [];
+    const keys = Object.keys(MUTATION_TRAITS).filter(k => !traits.includes(k));
+    if (keys.length === 0) return null;
+    const pick = keys[Math.floor(Math.random() * keys.length)];
+    if (traits.length >= 2) traits.shift();
+    traits.push(pick);
+    gene.traits = traits;
+    return pick;
   },
 
   /**
@@ -46,11 +69,17 @@ const GeneUtils = {
       if (r < 0.7) return b;
       return (a + b) * 0.5;
     };
+    const pool = new Set([...(gene1.traits || []), ...(gene2.traits || [])]);
+    const traits = [];
+    for (const t of pool) {
+      if (traits.length < 2 && Math.random() < 0.78) traits.push(t);
+    }
     return {
       speed: blend(gene1.speed, gene2.speed),
       perception: blend(gene1.perception, gene2.perception),
       size: blend(gene1.size, gene2.size),
-      hueShift: blend(gene1.hueShift || 0, gene2.hueShift || 0)
+      hueShift: blend(gene1.hueShift || 0, gene2.hueShift || 0),
+      traits
     };
   },
 
@@ -59,7 +88,8 @@ const GeneUtils = {
       ant: { speed: 0.35, perception: 0.4, size: 0.25 },
       bird: { speed: 0.4, perception: 0.35, size: 0.25 },
       anteater: { speed: 0.25, perception: 0.5, size: 0.25 },
-      snake: { speed: 0.35, perception: 0.4, size: 0.25 }
+      snake: { speed: 0.35, perception: 0.4, size: 0.25 },
+      hawk: { speed: 0.45, perception: 0.35, size: 0.2 }
     };
 
     const w = weights[speciesType] || { speed: 0.33, perception: 0.33, size: 0.34 };
@@ -76,7 +106,8 @@ const GeneUtils = {
     return {
       speed: gene.speed.toFixed(2),
       perception: gene.perception.toFixed(1),
-      size: gene.size.toFixed(2)
+      size: gene.size.toFixed(2),
+      traits: Array.isArray(gene.traits) ? gene.traits : []
     };
   }
 };
@@ -91,9 +122,10 @@ const ReproductionUtils = {
 
     const speciesThresholds = {
       ant: CONFIG.REPRODUCTION_THRESHOLD,
-      bird: CONFIG.REPRODUCTION_THRESHOLD * 1.12,
-      anteater: CONFIG.REPRODUCTION_THRESHOLD * 2.05,
-      snake: CONFIG.REPRODUCTION_THRESHOLD * 2.05
+      bird: CONFIG.REPRODUCTION_THRESHOLD * 1.05,
+      anteater: CONFIG.REPRODUCTION_THRESHOLD * 1.9,
+      snake: CONFIG.REPRODUCTION_THRESHOLD * 2.05,
+      hawk: CONFIG.REPRODUCTION_THRESHOLD * 2.35
     };
 
     const requiredEnergy = threshold || speciesThresholds[creature.type] || CONFIG.REPRODUCTION_THRESHOLD;
@@ -103,9 +135,10 @@ const ReproductionUtils = {
   getReproductionCooldown(speciesType) {
     const cooldowns = {
       ant: 300,
-      bird: 520,
+      bird: 420,
       anteater: 1450,
-      snake: 1550
+      snake: 1750,
+      hawk: 2200
     };
     return cooldowns[speciesType] || 600;
   },
@@ -115,7 +148,8 @@ const ReproductionUtils = {
       ant: 160,
       bird: 280,
       anteater: 480,
-      snake: 420
+      snake: 420,
+      hawk: 540
     };
     return durations[speciesType] || 300;
   },
@@ -125,7 +159,8 @@ const ReproductionUtils = {
       ant: CONFIG.REPRODUCTION_COST,
       bird: CONFIG.REPRODUCTION_COST * 1.15,
       anteater: CONFIG.REPRODUCTION_COST * 1.8,
-      snake: CONFIG.REPRODUCTION_COST * 1.8
+      snake: CONFIG.REPRODUCTION_COST * 1.8,
+      hawk: CONFIG.REPRODUCTION_COST * 2.1
     };
     return costs[speciesType] || CONFIG.REPRODUCTION_COST;
   },
@@ -135,7 +170,8 @@ const ReproductionUtils = {
       ant: CONFIG.INITIAL_ENERGY * 0.85,
       bird: CONFIG.INITIAL_ENERGY * 0.8,
       anteater: CONFIG.INITIAL_ENERGY * 1.15,
-      snake: CONFIG.INITIAL_ENERGY * 1.15
+      snake: CONFIG.INITIAL_ENERGY * 1.15,
+      hawk: CONFIG.INITIAL_ENERGY * 1.3
     };
     return initialBySpecies[speciesType] || CONFIG.INITIAL_ENERGY * 0.8;
   },
@@ -145,7 +181,8 @@ const ReproductionUtils = {
       ant: 20,
       bird: 30,
       anteater: 40,
-      snake: 45
+      snake: 45,
+      hawk: 55
     };
     const range = offsets[speciesType] || 25;
     return {

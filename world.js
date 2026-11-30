@@ -560,6 +560,7 @@ class World {
     this.bushes = [];
     this.rocks = [];
     this.nutrientSpots = [];
+    this.scorchMarks = [];
     this.fireflies = [];
     this.pollenMotes = [];
     this.biomePatches = [];
@@ -588,6 +589,7 @@ class World {
     this.bushes = [];
     this.rocks = [];
     this.nutrientSpots = [];
+    this.scorchMarks = [];
     this.fireflies = [];
     this.pollenMotes = [];
     this.biomePatches = [];
@@ -919,6 +921,10 @@ class World {
     this.nutrientSpots.push(new NutrientSpot(x, y, plantCount));
   }
 
+  addScorchMark(x, y, radius = 85) {
+    this.scorchMarks.push({ x, y, radius, life: 420, maxLife: 420 });
+  }
+
   triggerRain(duration = 720) {
     this.weather = 'rain';
     this.weatherTimer = duration;
@@ -1082,6 +1088,13 @@ class World {
       }
     }
 
+    for (let i = this.scorchMarks.length - 1; i >= 0; i--) {
+      this.scorchMarks[i].life--;
+      if (this.scorchMarks[i].life <= 0) {
+        this.scorchMarks.splice(i, 1);
+      }
+    }
+
     const spawnMult = (this.weather === 'rain' ? 1.55 : this.weather === 'drought' ? 0.35 : 1.0) *
       (light.isNight ? 0.6 : 1.0);
     if (Math.random() < this.plantSpawnRate * spawnMult && this.plants.length < this.maxPlants) {
@@ -1241,6 +1254,27 @@ class World {
 
     for (let i = 0; i < this.nutrientSpots.length; i++) {
       this.nutrientSpots[i].draw(ctx);
+    }
+
+    for (let i = 0; i < this.scorchMarks.length; i++) {
+      const s = this.scorchMarks[i];
+      if (viewport && (s.x + s.radius < viewport.minX || s.x - s.radius > viewport.maxX ||
+          s.y + s.radius < viewport.minY || s.y - s.radius > viewport.maxY)) continue;
+      const alpha = (s.life / s.maxLife) * 0.52;
+      ctx.save();
+      if (ctx.createRadialGradient) {
+        const g = ctx.createRadialGradient(s.x, s.y, s.radius * 0.15, s.x, s.y, s.radius);
+        g.addColorStop(0, `rgba(12, 10, 9, ${alpha.toFixed(2)})`);
+        g.addColorStop(0.65, `rgba(69, 26, 3, ${(alpha * 0.6).toFixed(2)})`);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = `rgba(12, 10, 9, ${alpha.toFixed(2)})`;
+      }
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     for (let i = 0; i < this.rocks.length; i++) {

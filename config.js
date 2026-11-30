@@ -6,8 +6,8 @@ const CONFIG = {
   WORLD_HEIGHT: 1900,
 
   // 食物与植物
-  FOOD_SPAWN_RATE: 0.45,
-  MAX_FOOD: 180,
+  FOOD_SPAWN_RATE: 0.55,
+  MAX_FOOD: 200,
   FOOD_ENERGY: 95,
 
   // 能量与代谢
@@ -57,14 +57,14 @@ const SPECIES = {
     baseLifespan: 5800,
     baseHp: 45,
     prey: ['ant', 'food'],
-    predators: ['snake']
+    predators: ['snake', 'hawk']
   },
   anteater: {
     name: '食蚁兽',
     icon: '🦡',
     color: '#7C7D87',
     size: 20,
-    baseGene: { speed: 2.9, perception: 95, size: 8.0, hueShift: 0 },
+    baseGene: { speed: 2.9, perception: 125, size: 8.0, hueShift: 0 },
     baseLifespan: 7600,
     baseHp: 140,
     prey: ['ant'],
@@ -79,8 +79,28 @@ const SPECIES = {
     baseLifespan: 8200,
     baseHp: 120,
     prey: ['bird'],
+    predators: ['hawk']
+  },
+  hawk: {
+    name: '鹰',
+    icon: '🦅',
+    color: '#B45309',
+    size: 16,
+    baseGene: { speed: 5.4, perception: 155, size: 6.2, hueShift: 0 },
+    baseLifespan: 9200,
+    baseHp: 135,
+    prey: ['snake', 'bird'],
     predators: []
   }
+};
+
+// 可遗传的稀有进化特性
+const MUTATION_TRAITS = {
+  swift: { key: 'swift', name: '疾风', icon: '⚡', color: '#38bdf8', desc: '移动速度 +22%' },
+  hawkeye: { key: 'hawkeye', name: '鹰眼', icon: '👁️', color: '#facc15', desc: '感知范围 +32%' },
+  titan: { key: 'titan', name: '巨体', icon: '🛡️', color: '#f97316', desc: '生命 +40% · 体型 +15%' },
+  camo: { key: 'camo', name: '拟态', icon: '🫥', color: '#a78bfa', desc: '更难被天敌或猎物察觉' },
+  efficient: { key: 'efficient', name: '节能', icon: '🌱', color: '#4ade80', desc: '能量消耗 -25%' }
 };
 
 // 颜色辅助：基于基础 hex 与遗传色相偏移生成颜色

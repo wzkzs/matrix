@@ -1,4 +1,107 @@
-// ==================== UI 面板、实时曲线图、小地图与观察器 ====================
+// ==================== UI 面板、生态纪事、音效合成、曲线图与小地图 ====================
+
+/**
+ * 实时生态纪事（自然纪录片式动态事件播报，支持点击跳转聚焦）
+ */
+const Chronicle = {
+  events: [],
+  maxEvents: 4,
+  _lastKeyTime: {},
+
+  reset() {
+    this.events = [];
+    this._lastKeyTime = {};
+    this.render();
+  },
+
+  log(text, x = null, y = null, target = null, throttleKey = null, throttleMs = 4000) {
+    const now = Date.now();
+    if (throttleKey) {
+      const prev = this._lastKeyTime[throttleKey] || 0;
+      if (now - prev < throttleMs) return;
+      this._lastKeyTime[throttleKey] = now;
+    }
+
+    this.events.unshift({
+      id: `${now}-${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      x,
+      y,
+      target
+    });
+    if (this.events.length > this.maxEvents) {
+      this.events.pop();
+    }
+    this.render();
+  },
+
+  render() {
+    const el = document.getElementById('chronicle-list');
+    if (!el) return;
+    if (this.events.length === 0) {
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = this.events.map((ev, idx) => {
+      const clickable = ev.x !== null && ev.y !== null ? 'clickable' : '';
+      return `<div class="chronicle-item ${clickable}" data-ev-idx="${idx}">${ev.text}</div>`;
+    }).join('');
+  }
+};
+
+/**
+ * 轻量化 Web Audio 生态音效合成器（默认静音，不依赖外部音频文件）
+ */
+const SoundFX = {
+  enabled: false,
+  ctx: null,
+
+  toggle() {
+    this.enabled = !this.enabled;
+    if (this.enabled && !this.ctx && typeof window !== 'undefined') {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.enabled && this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.enabled;
+  },
+
+  _tone(freqStart, freqEnd, duration, type = 'sine', gainVal = 0.04) {
+    if (!this.enabled || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch (e) { /* ignore audio errors */ }
+  },
+
+  playChirp() {
+    this._tone(1600 + Math.random() * 600, 2200 + Math.random() * 500, 0.09, 'sine', 0.02);
+  },
+
+  playMeteor() {
+    this._tone(140, 42, 0.45, 'sawtooth', 0.07);
+  },
+
+  playMutate() {
+    this._tone(440, 880, 0.25, 'triangle', 0.04);
+  },
+
+  playRainDrop() {
+    this._tone(900 + Math.random() * 500, 500, 0.06, 'sine', 0.012);
+  }
+};
 
 const UIManager = {
   drawStatsChart(chartCanvas, statsTracker) {
@@ -10,7 +113,6 @@ const UIManager = {
     const h = chartCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 背景网格
     ctx.fillStyle = 'rgba(10, 14, 30, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
@@ -36,7 +138,15 @@ const UIManager = {
     let maxPop = 10;
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
-      maxPop = Math.max(maxPop, s.ant, s.bird, s.anteater * 5, s.snake * 5, Math.round(s.plant * 0.5));
+      maxPop = Math.max(
+        maxPop,
+        s.ant,
+        s.bird,
+        s.anteater * 5,
+        s.snake * 5,
+        (s.hawk || 0) * 6,
+        Math.round(s.plant * 0.5)
+      );
     }
 
     const padX = 6;
@@ -66,6 +176,7 @@ const UIManager = {
     drawSeries(s => s.bird, '#4B7BEC', 1.8);
     drawSeries(s => s.anteater * 5, '#94a3b8', 1.5);
     drawSeries(s => s.snake * 5, '#22c55e', 1.5);
+    drawSeries(s => (s.hawk || 0) * 6, '#f59e0b', 1.6);
   },
 
   updateGeneSummary(containerEl, statsTracker) {
@@ -77,12 +188,13 @@ const UIManager = {
       { key: 'ant', label: '🐜 蚂蚁', count: s.ant },
       { key: 'bird', label: '🐦 鸟', count: s.bird },
       { key: 'anteater', label: '🦡 食蚁兽', count: s.anteater },
-      { key: 'snake', label: '🐍 蛇', count: s.snake }
+      { key: 'snake', label: '🐍 蛇', count: s.snake },
+      { key: 'hawk', label: '🦅 鹰', count: s.hawk || 0 }
     ];
 
     let html = '';
     for (const r of rows) {
-      const g = avgGenes[r.key];
+      const g = avgGenes[r.key] || SPECIES[r.key].baseGene;
       const base = SPECIES[r.key].baseGene;
       const spdPct = Math.round(((g.speed - base.speed) / base.speed) * 100);
       const percPct = Math.round(((g.perception - base.perception) / base.perception) * 100);
@@ -105,9 +217,11 @@ const UIManager = {
     }
     panelEl.classList.remove('hidden');
 
-    // AntNest 信息
+    const labRow = document.getElementById('inspector-lab-actions');
+
     if (inspected instanceof AntNest) {
       const info = inspected.getInfo();
+      if (labRow) labRow.classList.add('hidden');
       bodyEl.innerHTML = `
         <div class="insp-header">
           <span class="insp-title">${info.icon} ${info.type}</span>
@@ -129,14 +243,16 @@ const UIManager = {
       return;
     }
 
-    // 生物信息
+    if (labRow) labRow.classList.toggle('hidden', !inspected.isAlive);
+
     const info = inspected.getInfo();
     const deadTag = !inspected.isAlive ? ' <span class="insp-dead">(已死亡)</span>' : '';
+    const crownTag = info.champion ? '👑 ' : '';
     const casteTag = inspected.type === 'ant'
       ? (inspected.caste === 'soldier' ? '兵蚁 · ' : '工蚁 · ')
       : '';
 
-    const energyPct = Math.max(0, Math.min(100, (inspected.energy / (CONFIG.INITIAL_ENERGY * 1.6)) * 100));
+    const energyPct = Math.max(0, Math.min(100, (inspected.energy / (CONFIG.INITIAL_ENERGY * 1.8)) * 100));
     const hpPct = Math.max(0, Math.min(100, (info.hp / Math.max(1, info.maxHp)) * 100));
     const agePct = Math.max(0, Math.min(100, (info.age / Math.max(1, info.maxAge)) * 100));
 
@@ -147,11 +263,19 @@ const UIManager = {
       return pct > 0 ? `+${pct}%` : `${pct}%`;
     };
 
+    const traitHtml = (info.gene.traits || []).length > 0
+      ? `<div class="trait-tags">${info.gene.traits.map(k => {
+          const t = MUTATION_TRAITS[k];
+          return t ? `<span class="trait-pill" style="border-color:${t.color};color:${t.color}" title="${t.desc}">${t.icon} ${t.name}</span>` : '';
+        }).join('')}</div>`
+      : '';
+
     bodyEl.innerHTML = `
       <div class="insp-header">
-        <span class="insp-title">${info.icon} ${info.type} #${info.id}${deadTag}</span>
+        <span class="insp-title">${crownTag}${info.icon} ${info.type} #${info.id}${deadTag}</span>
         <span class="insp-badge">${casteTag}${info.stage} · G${info.generation}</span>
       </div>
+      ${traitHtml}
       <div class="insp-state">当前状态: <b>${info.state}</b></div>
       <div class="insp-bars">
         <div class="bar-row">
@@ -205,7 +329,6 @@ const UIManager = {
     const toMX = x => ((x - bounds.minX) / bw) * w;
     const toMY = y => ((y - bounds.minY) / bh) * h;
 
-    // 水塘
     ctx.fillStyle = 'rgba(30, 96, 145, 0.75)';
     for (let i = 0; i < world.ponds.length; i++) {
       const p = world.ponds[i];
@@ -214,7 +337,6 @@ const UIManager = {
       ctx.fill();
     }
 
-    // 树木
     ctx.fillStyle = 'rgba(46, 125, 68, 0.65)';
     for (let i = 0; i < world.trees.length; i++) {
       const t = world.trees[i];
@@ -223,40 +345,36 @@ const UIManager = {
       ctx.fill();
     }
 
-    // 岩石
     ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
     for (let i = 0; i < world.rocks.length; i++) {
       const r = world.rocks[i];
       ctx.fillRect(toMX(r.x) - 1.5, toMY(r.y) - 1.5, 3, 3);
     }
 
-    // 植物（微点）
     ctx.fillStyle = 'rgba(78, 205, 196, 0.45)';
     for (let i = 0; i < world.plants.length; i++) {
       const p = world.plants[i];
       ctx.fillRect(toMX(p.x), toMY(p.y), 1.3, 1.3);
     }
 
-    // 蚁巢
     for (let i = 0; i < antNests.length; i++) {
       const n = antNests[i];
       ctx.fillStyle = n.colonyColor || '#f59e0b';
       ctx.fillRect(toMX(n.x) - 2.5, toMY(n.y) - 2.5, 5, 5);
     }
 
-    // 生物点
     for (let i = 0; i < creatures.length; i++) {
       const c = creatures[i];
       if (!c.isAlive) continue;
       ctx.fillStyle = c.type === 'ant' ? '#fb923c'
         : c.type === 'bird' ? '#60a5fa'
         : c.type === 'anteater' ? '#e2e8f0'
+        : c.type === 'hawk' ? '#f59e0b'
         : '#4ade80';
-      const sz = (c.type === 'anteater' || c.type === 'snake') ? 2.5 : 1.5;
+      const sz = (c.type === 'anteater' || c.type === 'snake' || c.type === 'hawk') ? 2.6 : 1.5;
       ctx.fillRect(toMX(c.x) - sz * 0.5, toMY(c.y) - sz * 0.5, sz, sz);
     }
 
-    // 被观察目标高亮
     if (inspected && (inspected.isAlive !== false)) {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 1.5;
@@ -265,7 +383,6 @@ const UIManager = {
       ctx.stroke();
     }
 
-    // 摄像机视野框
     const vx = toMX(camera.x);
     const vy = toMY(camera.y);
     const vw = ((logicalW / camera.zoom) / bw) * w;

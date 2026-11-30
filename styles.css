@@ -75,6 +75,12 @@ body {
   box-shadow: 0 0 12px rgba(14, 165, 233, 0.35);
 }
 
+.species-btn.god-btn.active {
+  background: #9333ea;
+  border-color: #c084fc;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.45);
+}
+
 .game-controls {
   display: flex;
   align-items: center;
@@ -145,7 +151,8 @@ body {
 }
 
 .canvas-wrapper.zen-hidden .floating-panel,
-.canvas-wrapper.zen-hidden .minimap-box {
+.canvas-wrapper.zen-hidden .minimap-box,
+.canvas-wrapper.zen-hidden .chronicle-list {
   display: none !important;
 }
 
@@ -355,7 +362,86 @@ body {
 }
 
 .inspector-actions {
+  margin-top: 6px;
+}
+
+.inspector-lab-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
   margin-top: 8px;
+}
+
+.inspector-lab-actions.hidden {
+  display: none;
+}
+
+.lab-btn {
+  padding: 5px 4px;
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+.lab-btn.purple:hover {
+  background: #7e22ce;
+  border-color: #a855f7;
+}
+
+.lab-btn.green:hover {
+  background: #15803d;
+  border-color: #22c55e;
+}
+
+.trait-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.trait-pill {
+  font-size: 0.7rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+/* 左下角生态纪事 */
+.chronicle-list {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 340px;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.chronicle-item {
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(71, 85, 105, 0.6);
+  border-left: 3px solid #38bdf8;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  color: #e2e8f0;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.chronicle-item.clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s;
+}
+
+.chronicle-item.clickable:hover {
+  transform: translateX(3px);
+  border-color: #facc15;
 }
 
 /* 右下角小地图 */
@@ -480,6 +566,17 @@ body {
 
   .inspector-panel {
     width: 225px;
+  }
+
+  .chronicle-list {
+    max-width: 250px;
+    bottom: 8px;
+    left: 8px;
+  }
+
+  .chronicle-item {
+    font-size: 0.7rem;
+    padding: 4px 7px;
   }
 
   .minimap-box {

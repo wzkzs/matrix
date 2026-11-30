@@ -16,8 +16,8 @@ class Creature {
 
     const speciesConfig = SPECIES[type];
     this.gene = gene
-      ? { ...speciesConfig.baseGene, ...gene }
-      : { ...speciesConfig.baseGene };
+      ? { ...speciesConfig.baseGene, ...gene, traits: [...(gene.traits || [])] }
+      : { ...speciesConfig.baseGene, traits: [] };
 
     this.energy = CONFIG.INITIAL_ENERGY;
     this.isAlive = true;
@@ -29,17 +29,8 @@ class Creature {
     // 生命周期与生命值
     const lifespanBase = speciesConfig.baseLifespan || 4500;
     this.maxAge = Math.floor(lifespanBase * (0.85 + Math.random() * 0.3));
-    this.age = Math.floor(this.maxAge * 0.18); // 玩家手动放置默认已成熟，繁殖后代会重置为0
+    this.age = Math.floor(this.maxAge * 0.18);
     this.stage = 'adult';
-
-    const sizeRatio = this.gene.size / (speciesConfig.baseGene.size || 1);
-    this.maxHp = Math.max(10, Math.round((speciesConfig.baseHp || 30) * sizeRatio));
-    this.hp = this.maxHp;
-
-    // 外观与基因色相
-    this.baseSize = speciesConfig.size * this.gene.size / this.getSizeDivisor();
-    this.size = this.baseSize;
-    this.color = shiftHexHue(speciesConfig.color, this.gene.hueShift || 0, 0);
 
     // 统计与观察面板信息
     this.wanderAngle = 0;
@@ -47,6 +38,49 @@ class Creature {
     this.kills = 0;
     this.offspringCount = 0;
     this.stateLabel = '探索';
+    this.speedTraitMult = 1.0;
+    this.perceptionTraitMult = 1.0;
+    this.energyCostTraitMult = 1.0;
+    this.hasCamoTrait = false;
+
+    this.applyGeneExpression();
+  }
+
+  applyGeneExpression() {
+    const speciesConfig = SPECIES[this.type];
+    const traits = this.gene.traits || [];
+    this.speedTraitMult = traits.includes('swift') ? 1.22 : 1.0;
+    this.perceptionTraitMult = traits.includes('hawkeye') ? 1.32 : 1.0;
+    this.energyCostTraitMult = traits.includes('efficient') ? 0.75 : 1.0;
+    this.hasCamoTrait = traits.includes('camo');
+    const titanSizeMult = traits.includes('titan') ? 1.15 : 1.0;
+    const titanHpMult = traits.includes('titan') ? 1.4 : 1.0;
+
+    const sizeRatio = (this.gene.size * titanSizeMult) / (speciesConfig.baseGene.size || 1);
+    this.maxHp = Math.max(10, Math.round((speciesConfig.baseHp || 30) * sizeRatio * titanHpMult));
+    this.hp = Math.min(this.maxHp, this.hp ? this.hp : this.maxHp);
+
+    this.baseSize = (speciesConfig.size * this.gene.size * titanSizeMult) / this.getSizeDivisor();
+    this.size = this.stage === 'juvenile' ? this.baseSize * 0.72 : this.baseSize;
+    this.color = shiftHexHue(speciesConfig.color, this.gene.hueShift || 0, 0);
+  }
+
+  getEffectivePerception() {
+    return this.gene.perception * this.perceptionTraitMult;
+  }
+
+  isChampion() {
+    return this.kills >= 4 || this.foodEaten >= 14 || this.generation >= 5;
+  }
+
+  forceMutate(particles = null) {
+    this.gene = GeneUtils.mutate(this.gene, 0.85, 0.25, 0);
+    const newTrait = GeneUtils.grantRandomTrait(this.gene);
+    this.applyGeneExpression();
+    if (particles) {
+      particles.emitRing(this.x, this.y, 'rgba(168, 85, 247, 0.75)', (this.size || 10) + 18, 22, 1.8);
+    }
+    return newTrait;
   }
 
   getSizeDivisor() {
@@ -107,7 +141,7 @@ class Creature {
 
   move(speedMultiplier = 1) {
     const stageSpeed = this.stage === 'juvenile' ? 0.85 : this.stage === 'elder' ? 0.88 : 1.0;
-    const speed = this.gene.speed * speedMultiplier * stageSpeed;
+    const speed = this.gene.speed * speedMultiplier * stageSpeed * this.speedTraitMult;
     this.x += this.vx * speed;
     this.y += this.vy * speed;
   }
@@ -175,7 +209,7 @@ class Creature {
     const ageMult = this.stage === 'elder' ? 1.15 : 1.0;
     const speedCost = (this.gene.speed * this.gene.speed) * speedMultiplier;
     const sizeCost = this.gene.size * sizeMultiplier;
-    this.energy -= ((CONFIG.MOVE_COST * baseMultiplier) + speedCost + sizeCost) * ageMult;
+    this.energy -= ((CONFIG.MOVE_COST * baseMultiplier) + speedCost + sizeCost) * ageMult * this.energyCostTraitMult;
   }
 
   die() {
@@ -266,6 +300,7 @@ class Creature {
       foodEaten: this.foodEaten,
       kills: this.kills,
       offspringCount: this.offspringCount,
+      champion: this.isChampion(),
       gene: GeneUtils.formatGene(this.gene)
     };
   }

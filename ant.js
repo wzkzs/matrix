@@ -57,9 +57,9 @@ class Ant extends Creature {
     const alarmHere = pheromoneGrid.getStrength(this.x, this.y, 'alarm');
 
     if (this.caste === 'soldier') {
-      this.updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, particles);
+      this.updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, neighbors, particles);
     } else {
-      this.updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, nest, particles);
+      this.updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, neighbors, nest, particles);
     }
 
     // 蚂蚁间分离 + 地形绕行
@@ -85,7 +85,7 @@ class Ant extends Creature {
     }
   }
 
-  updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, nest, particles) {
+  updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, neighbors, nest, particles) {
     if (nearbyPredator) {
       this.fleeFrom(nearbyPredator, 0.35);
       this.fleeTimer = 35;
@@ -96,6 +96,20 @@ class Ant extends Creature {
         particles.emitRing(this.x, this.y, 'rgba(255, 77, 79, 0.55)', 18, 16, 1.2);
       }
       return;
+    }
+
+    // 遇到敌对蚁巢兵蚁时回避
+    if (neighbors && neighbors.length > 0) {
+      for (let i = 0; i < neighbors.length; i++) {
+        const other = neighbors[i];
+        if (other.colonyId !== this.colonyId && other.caste === 'soldier' && !other.isInsideNest) {
+          this.fleeFrom(other, 0.4);
+          this.fleeTimer = 18;
+          this.stateLabel = '躲避敌蚁';
+          pheromoneGrid.deposit(this.x, this.y, 26, 'alarm');
+          return;
+        }
+      }
     }
 
     if (this.fleeTimer > 0) {
@@ -131,7 +145,7 @@ class Ant extends Creature {
     this.searchForFood(world, pheromoneGrid);
   }
 
-  updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, particles) {
+  updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, neighbors, particles) {
     if (nearbyPredator) {
       this.stateLabel = '御敌撕咬';
       this.moveTowards(nearbyPredator.x, nearbyPredator.y, 0.35);
@@ -149,6 +163,32 @@ class Ant extends Creature {
         pheromoneGrid.deposit(this.x, this.y, 55, 'alarm');
       }
       return;
+    }
+
+    // 跨蚁巢领地交锋：不同种群蚂蚁在争抢资源或边境相遇时交战
+    if (neighbors && neighbors.length > 0) {
+      let rival = null;
+      let minDist = this.getEffectivePerception() * 0.75;
+      for (let i = 0; i < neighbors.length; i++) {
+        const other = neighbors[i];
+        if (!other.isAlive || other.isInsideNest || other.colonyId === this.colonyId) continue;
+        const d = this.distanceTo(other);
+        if (d < minDist) {
+          minDist = d;
+          rival = other;
+        }
+      }
+      if (rival) {
+        this.stateLabel = '领地争锋';
+        this.moveTowards(rival.x, rival.y, 0.35);
+        if (minDist <= this.size + rival.size + 4 && this.biteCooldown === 0) {
+          this.biteCooldown = 26;
+          const killed = rival.takeDamage(6 + this.gene.size * 2, particles);
+          if (killed) this.kills++;
+          pheromoneGrid.deposit(this.x, this.y, 35, 'alarm');
+        }
+        return;
+      }
     }
 
     // 响应警报信息素支援
