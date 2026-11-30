@@ -1,172 +1,57 @@
-// 生物进化模拟器 - 主入口文件
-// CONFIG 和 SPECIES 定义在 config.js 中
+// ==================== 生物进化模拟器 - 主入口 ====================
 
-// ==================== 全局状态 ====================
 let canvas, ctx;
-let isPaused = false;
-let selectedSpecies = 'ant';
-let generation = 0;
+let logicalWidth = 1200;
+let logicalHeight = 800;
+let dpr = 1;
 
-// 摄像机控制
+let isPaused = false;
+let simSpeed = 1;
+let selectedTool = 'ant'; // 'ant' | 'bird' | 'anteater' | 'snake' | 'food' | 'rock' | 'inspect'
+let spawnBatchSize = 1;   // 1 | 5 | 12
+let currentPreset = 'balanced';
+let generation = 0;
+let simTick = 0;
+
 let camera = {
   x: 0,
   y: 0,
-  zoom: 1,
-  minZoom: 0.2,
-  maxZoom: 3,
+  zoom: 0.9,
+  minZoom: 0.25,
+  maxZoom: 3.0,
   isDragging: false,
   lastX: 0,
-  lastY: 0
+  lastY: 0,
+  dragMoved: false
 };
 
-// 生物和蚁巢存储
 let creatures = [];
 let antNests = [];
-
-// 世界实例
 let world = null;
-
-// 信息素网格实例
 let pheromoneGrid = null;
+let particles = null;
+let statsTracker = null;
 
-// 拖拽状态（仅用于生成时的预览）
+// 空间索引（每帧刷新）
+const antSpatialGrid = new SpatialGrid(100);
+const birdSpatialGrid = new SpatialGrid(120);
+const predatorSpatialGrid = new SpatialGrid(140);
+
+// 观察与追踪状态
+let inspectedEntity = null;
+let isFollowingInspected = false;
+let minimapDragging = false;
+
+// 拖拽批量放置状态
 let dragState = {
   isDragging: false,
-  species: null,
   startX: 0,
   startY: 0,
   currentX: 0,
   currentY: 0,
+  movedDist: 0,
   count: 1
 };
-
-// 悬停状态
-let hoveredIcon = null;
-
-// ==================== 初始化 ====================
-function init() {
-  canvas = document.getElementById('game-canvas');
-  ctx = canvas.getContext('2d');
-
-  if (!ctx) {
-    alert('您的浏览器不支持 Canvas，请使用现代浏览器。');
-    return;
-  }
-
-  resizeCanvas();
-  setupEventListeners();
-
-  // 初始化世界
-  world = new World(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
-  world.init();
-
-  // 初始化信息素网格
-  pheromoneGrid = new PheromoneGrid(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT, 10);
-
-  // 将摄像机对准中心
-  centerCamera();
-
-  // 自动放置一些初始蚂蚁用于测试
-  spawnInitialCreatures();
-
-  gameLoop();
-}
-
-// 将摄像机对准世界中心
-function centerCamera() {
-  camera.x = CONFIG.WORLD_WIDTH / 2 - canvas.width / (2 * camera.zoom);
-  camera.y = CONFIG.WORLD_HEIGHT / 2 - canvas.height / (2 * camera.zoom);
-  // 限制摄像机不要超出太多
-  clampCamera();
-}
-
-// 屏幕坐标转世界坐标
-function screenToWorld(sx, sy) {
-  return {
-    x: (sx / camera.zoom) + camera.x,
-    y: (sy / camera.zoom) + camera.y
-  };
-}
-
-// 限制摄像机范围（无限世界，不做限制）
-function clampCamera() {
-  // 无限世界，摄像机可以自由移动
-}
-
-// 生成初始生物用于测试
-function spawnInitialCreatures() {
-  // 在世界中央放置一些蚂蚁
-  const centerX = CONFIG.WORLD_WIDTH / 2;
-  const centerY = CONFIG.WORLD_HEIGHT / 2;
-
-  // 放置5只蚂蚁
-  for (let i = 0; i < 5; i++) {
-    spawnAnt(centerX + (Math.random() - 0.5) * 100, centerY + (Math.random() - 0.5) * 100);
-  }
-
-  console.log('初始蚂蚁已放置:', creatures.length, '只');
-  updateStatusBar();
-}
-
-// 调整画布大小
-function resizeCanvas() {
-  const wrapper = document.querySelector('.canvas-wrapper');
-
-  // 铺满容器，不受限于世界尺寸
-  canvas.width = wrapper.clientWidth;
-  canvas.height = wrapper.clientHeight;
-
-  // 世界尺寸使用 CONFIG 中的大尺寸
-  if (world) {
-    world.width = CONFIG.WORLD_WIDTH;
-    world.height = CONFIG.WORLD_HEIGHT;
-  }
-}
-
-// ==================== 事件监听 ====================
-function setupEventListeners() {
-  // 窗口大小调整
-  window.addEventListener('resize', resizeCanvas);
-
-  // 物种选择按钮
-  document.querySelectorAll('.species-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.species-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      selectedSpecies = btn.dataset.species;
-    });
-  });
-
-  // 暂停/继续按钮
-  document.getElementById('btn-pause').addEventListener('click', togglePause);
-
-  // 重置按钮
-  document.getElementById('btn-reset').addEventListener('click', resetGame);
-
-  // 画布点击 - 放置生物
-  canvas.addEventListener('click', onCanvasClick);
-
-  // 画布鼠标移动 - 悬停检测和拖拽
-  canvas.addEventListener('mousemove', onCanvasMouseMove);
-
-  // 画布鼠标按下 - 开始拖拽
-  canvas.addEventListener('mousedown', onCanvasMouseDown);
-
-  // 画布鼠标释放 - 结束拖拽
-  canvas.addEventListener('mouseup', onCanvasMouseUp);
-
-  // 鼠标离开画布 - 取消拖拽
-  canvas.addEventListener('mouseleave', onCanvasMouseLeave);
-
-  // 键盘控制
-  document.addEventListener('keydown', onKeyDown);
-
-  // 滚轮缩放
-  canvas.addEventListener('wheel', onWheel, { passive: false });
-
-  // 添加触摸事件监听
-  setupTouchListeners();
-}
 
 // 触摸状态
 let touchState = {
@@ -175,261 +60,563 @@ let touchState = {
   lastDist: 0,
   isDragging: false,
   isPinching: false,
-  touchStartTime: 0,
-  startWorldX: 0,
-  startWorldY: 0
+  touchStartTime: 0
 };
 
-// 设置触摸监听
+// ==================== 初始化 ====================
+function init() {
+  canvas = document.getElementById('game-canvas');
+  ctx = canvas.getContext('2d');
+  if (!ctx) {
+    alert('您的浏览器不支持 Canvas，请使用现代浏览器。');
+    return;
+  }
+
+  particles = new ParticleSystem(CONFIG.MAX_PARTICLES);
+  statsTracker = new StatsTracker(120, 30);
+
+  resizeCanvas();
+  setupEventListeners();
+  loadPreset(currentPreset);
+
+  // 宽屏默认打开生态曲线面板，窄屏折叠以保持视野宽敞
+  const statsPanel = document.getElementById('stats-panel');
+  if (statsPanel && window.innerWidth < 1100) {
+    statsPanel.classList.add('hidden');
+  }
+
+  gameLoop();
+}
+
+function centerCamera() {
+  camera.x = CONFIG.WORLD_WIDTH / 2 - logicalWidth / (2 * camera.zoom);
+  camera.y = CONFIG.WORLD_HEIGHT / 2 - logicalHeight / (2 * camera.zoom);
+}
+
+function screenToWorld(sx, sy) {
+  return {
+    x: sx / camera.zoom + camera.x,
+    y: sy / camera.zoom + camera.y
+  };
+}
+
+function resizeCanvas() {
+  const wrapper = document.querySelector('.canvas-wrapper');
+  if (!wrapper) return;
+  logicalWidth = Math.max(200, wrapper.clientWidth);
+  logicalHeight = Math.max(200, wrapper.clientHeight);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.floor(logicalWidth * dpr);
+  canvas.height = Math.floor(logicalHeight * dpr);
+  canvas.style.width = `${logicalWidth}px`;
+  canvas.style.height = `${logicalHeight}px`;
+}
+
+// ==================== 生态预设加载 ====================
+function loadPreset(presetKey = 'balanced') {
+  currentPreset = presetKey;
+  creatures = [];
+  antNests = [];
+  generation = 0;
+  simTick = 0;
+  inspectedEntity = null;
+  isFollowingInspected = false;
+  if (particles) particles.clear();
+  if (statsTracker) statsTracker.reset();
+
+  world = new World(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
+  world.init();
+  pheromoneGrid = new PheromoneGrid(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT, 12);
+
+  camera.zoom = Math.min(1.0, Math.max(0.55, Math.min(logicalWidth / 1500, logicalHeight / 1000)));
+  centerCamera();
+
+  const cx = CONFIG.WORLD_WIDTH / 2;
+  const cy = CONFIG.WORLD_HEIGHT / 2;
+
+  if (presetKey === 'balanced') {
+    // 2 个蚁巢 + 工兵搭配
+    spawnAntColony(cx - 260, cy + 40, 10);
+    spawnAntColony(cx + 260, cy - 60, 10);
+    // 在蚁巢周围放一些浆果丛加速初期精彩交互
+    for (let i = 0; i < 10; i++) {
+      const a = (Math.PI * 2 * i) / 10;
+      world.spawnPlant(cx + Math.cos(a) * 140, cy + Math.sin(a) * 120, 'berry', true);
+    }
+    // 鸟群
+    spawnFlock(cx - 60, cy - 190, 14);
+    // 捕食者（放在适合其猎物的生态位附近）
+    spawnCreature(cx - 340, cy + 160, 'anteater', 2);
+    spawnCreature(cx + 80, cy - 220, 'snake', 2);
+  } else if (presetKey === 'antwar') {
+    // 双蚁群绕石竞食实验
+    world.addRock(cx, cy - 55, 34);
+    world.addRock(cx, cy + 55, 34);
+    spawnAntColony(cx - 320, cy, 18);
+    spawnAntColony(cx + 320, cy, 18);
+    for (let i = 0; i < 18; i++) {
+      world.spawnPlant(cx + (Math.random() - 0.5) * 140, cy + (Math.random() - 0.5) * 260, 'berry', true);
+    }
+    spawnCreature(cx, cy - 320, 'anteater', 2);
+  } else if (presetKey === 'ambush') {
+    // 鸟群与草丛伏击蛇
+    spawnFlock(cx - 180, cy - 120, 22);
+    spawnFlock(cx + 180, cy + 100, 10);
+    for (let i = 0; i < 5; i++) {
+      const bush = world.bushes[i % world.bushes.length];
+      const sx = bush ? bush.x : cx + (Math.random() - 0.5) * 600;
+      const sy = bush ? bush.y : cy + (Math.random() - 0.5) * 400;
+      spawnCreature(sx, sy, 'snake', 1);
+    }
+  } else {
+    // sandbox: 空白生态仅保留地形与植物
+  }
+
+  if (statsTracker) {
+    statsTracker.record(simTick, creatures, world.getPlantCount(), generation);
+  }
+  updateUIAll();
+}
+
+function spawnAntColony(x, y, count = 10) {
+  const safePos = findDryGround(x, y);
+  const nest = new AntNest(safePos.x, safePos.y);
+  nest.foodStored = 6;
+  antNests.push(nest);
+
+  for (let i = 0; i < count; i++) {
+    const caste = i < Math.max(1, Math.floor(count * 0.2)) ? 'soldier' : 'worker';
+    const a = (Math.PI * 2 * i) / count;
+    const ant = new Ant(
+      nest.x + Math.cos(a) * 24,
+      nest.y + Math.sin(a) * 24,
+      nest.x,
+      nest.y,
+      GeneUtils.mutate(nest.colonyGene, 0.4, 0.12),
+      caste,
+      nest.colonyColor,
+      nest.id
+    );
+    creatures.push(ant);
+  }
+}
+
+function spawnFlock(x, y, count = 12) {
+  const baseAngle = Math.random() * Math.PI * 2;
+  for (let i = 0; i < count; i++) {
+    const bird = new Bird(x + (Math.random() - 0.5) * 90, y + (Math.random() - 0.5) * 90);
+    const a = baseAngle + (Math.random() - 0.5) * 0.5;
+    bird.vx = Math.cos(a) * bird.maxSpeed;
+    bird.vy = Math.sin(a) * bird.maxSpeed;
+    creatures.push(bird);
+  }
+}
+
+function findDryGround(x, y) {
+  if (!world.isInWater(x, y, 20) && !world.isInsideRock(x, y, 20)) {
+    return { x, y };
+  }
+  for (let r = 30; r <= 240; r += 30) {
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12;
+      const nx = x + Math.cos(a) * r;
+      const ny = y + Math.sin(a) * r;
+      if (!world.isInWater(nx, ny, 20) && !world.isInsideRock(nx, ny, 20)) {
+        return { x: nx, y: ny };
+      }
+    }
+  }
+  return { x, y };
+}
+
+// ==================== 事件监听 ====================
+function setupEventListeners() {
+  window.addEventListener('resize', resizeCanvas);
+
+  // 工具/物种按钮
+  document.querySelectorAll('.species-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.species-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedTool = btn.dataset.species;
+      updateCursor();
+    });
+  });
+
+  // 批量生成倍率切换
+  const batchBtn = document.getElementById('btn-batch');
+  if (batchBtn) {
+    batchBtn.addEventListener('click', cycleBatchSize);
+  }
+
+  // 速度按钮
+  const speedBtn = document.getElementById('btn-speed');
+  if (speedBtn) {
+    speedBtn.addEventListener('click', cycleSimSpeed);
+  }
+
+  // 信息素显示切换按钮
+  const pheroBtn = document.getElementById('btn-pheromone');
+  if (pheroBtn) {
+    pheroBtn.addEventListener('click', togglePheromoneDisplay);
+  }
+
+  // 降雨按钮
+  const rainBtn = document.getElementById('btn-rain');
+  if (rainBtn) {
+    rainBtn.addEventListener('click', triggerWeatherRain);
+  }
+
+  // 曲线图开关
+  const chartBtn = document.getElementById('btn-stats-toggle');
+  if (chartBtn) {
+    chartBtn.addEventListener('click', toggleStatsPanel);
+  }
+  const closeStatsBtn = document.getElementById('btn-close-stats');
+  if (closeStatsBtn) {
+    closeStatsBtn.addEventListener('click', toggleStatsPanel);
+  }
+
+  // 观察面板按钮
+  const followBtn = document.getElementById('btn-follow-inspected');
+  if (followBtn) {
+    followBtn.addEventListener('click', toggleFollowInspected);
+  }
+  const closeInspBtn = document.getElementById('btn-close-inspector');
+  if (closeInspBtn) {
+    closeInspBtn.addEventListener('click', clearInspection);
+  }
+
+  // 预设切换
+  const presetSelect = document.getElementById('preset-select');
+  if (presetSelect) {
+    presetSelect.addEventListener('change', e => {
+      loadPreset(e.target.value);
+    });
+  }
+
+  // 暂停与重置
+  document.getElementById('btn-pause').addEventListener('click', togglePause);
+  document.getElementById('btn-reset').addEventListener('click', resetGame);
+
+  // Canvas 鼠标事件
+  canvas.addEventListener('mousemove', onCanvasMouseMove);
+  canvas.addEventListener('mousedown', onCanvasMouseDown);
+  canvas.addEventListener('mouseup', onCanvasMouseUp);
+  canvas.addEventListener('mouseleave', onCanvasMouseLeave);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+
+  // 小地图点击/拖拽跳转视角
+  const minimap = document.getElementById('minimap-canvas');
+  if (minimap) {
+    minimap.addEventListener('mousedown', e => {
+      minimapDragging = true;
+      jumpCameraFromMinimap(e, minimap);
+    });
+    window.addEventListener('mousemove', e => {
+      if (minimapDragging) jumpCameraFromMinimap(e, minimap);
+    });
+    window.addEventListener('mouseup', () => {
+      minimapDragging = false;
+    });
+  }
+
+  document.addEventListener('keydown', onKeyDown);
+  setupTouchListeners();
+}
+
+function jumpCameraFromMinimap(e, minimap) {
+  if (!world) return;
+  const rect = minimap.getBoundingClientRect();
+  const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  const bounds = world.viewBounds;
+  const wx = bounds.minX + rx * (bounds.maxX - bounds.minX);
+  const wy = bounds.minY + ry * (bounds.maxY - bounds.minY);
+  isFollowingInspected = false;
+  camera.x = wx - logicalWidth / (2 * camera.zoom);
+  camera.y = wy - logicalHeight / (2 * camera.zoom);
+}
+
+function updateCursor() {
+  if (camera.isDragging) {
+    canvas.style.cursor = 'grabbing';
+  } else if (selectedTool === 'inspect') {
+    canvas.style.cursor = 'pointer';
+  } else {
+    canvas.style.cursor = 'crosshair';
+  }
+}
+
+// ==================== 触摸交互 ====================
 function setupTouchListeners() {
   canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
   canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
   canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
 }
 
-// 触摸开始
 function handleTouchStart(e) {
   e.preventDefault();
-
   if (e.touches.length === 1) {
-    // 单指操作：可能是点击或拖拽移动
     const touch = e.touches[0];
     const rect = canvas.getBoundingClientRect();
-
     touchState.lastX = touch.clientX - rect.left;
     touchState.lastY = touch.clientY - rect.top;
     touchState.touchStartTime = Date.now();
     touchState.isDragging = false;
     touchState.isPinching = false;
-
   } else if (e.touches.length === 2) {
-    // 双指操作：缩放
     touchState.isPinching = true;
     touchState.isDragging = false;
-
     const dx = e.touches[0].clientX - e.touches[1].clientX;
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     touchState.lastDist = Math.sqrt(dx * dx + dy * dy);
   }
 }
 
-// 触摸移动
 function handleTouchMove(e) {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
-
   if (e.touches.length === 1 && !touchState.isPinching) {
-    // 单指拖拽移动地图
     const touch = e.touches[0];
     const x = touch.clientX - rect.left;
     const y = touch.clientY - rect.top;
-
     const dx = x - touchState.lastX;
     const dy = y - touchState.lastY;
-
-    // 如果移动距离超过阈值，视为拖拽
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
       touchState.isDragging = true;
+      isFollowingInspected = false;
       camera.x -= dx / camera.zoom;
       camera.y -= dy / camera.zoom;
-      clampCamera();
     }
-
     touchState.lastX = x;
     touchState.lastY = y;
-
   } else if (e.touches.length === 2) {
-    // 双指缩放
     const dx = e.touches[0].clientX - e.touches[1].clientX;
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     const dist = Math.sqrt(dx * dx + dy * dy);
-
     if (touchState.lastDist > 0) {
-      const zoomSpeed = 0.005;
-      const delta = (dist - touchState.lastDist) * zoomSpeed;
-
-      // 计算缩放中心（两指中点）
+      const delta = (dist - touchState.lastDist) * 0.005;
       const centerX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
       const centerY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
-
-      const worldX = (centerX / camera.zoom) + camera.x;
-      const worldY = (centerY / camera.zoom) + camera.y;
-
+      const worldX = centerX / camera.zoom + camera.x;
+      const worldY = centerY / camera.zoom + camera.y;
       camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, camera.zoom + delta));
-
-      // 保持缩放中心不变
-      camera.x = worldX - (centerX / camera.zoom);
-      camera.y = worldY - (centerY / camera.zoom);
-
-      clampCamera();
+      camera.x = worldX - centerX / camera.zoom;
+      camera.y = worldY - centerY / camera.zoom;
     }
-
     touchState.lastDist = dist;
   }
 }
 
-// 触摸结束
 function handleTouchEnd(e) {
   e.preventDefault();
-
-  // 如果是单指且没有发生明显拖拽（且时间较短），视为点击
   if (!touchState.isDragging && !touchState.isPinching && e.changedTouches.length === 1) {
-    const duration = Date.now() - touchState.touchStartTime;
-    if (duration < 300) { // 300ms 内视为点击
+    if (Date.now() - touchState.touchStartTime < 300) {
       const touch = e.changedTouches[0];
       const rect = canvas.getBoundingClientRect();
-
-      // 构造一个伪造的 click 事件对象传给 onCanvasClick
-      const fakeEvent = {
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-        preventDefault: () => { }
-      };
-      onCanvasClick(fakeEvent);
+      handlePrimaryTap(touch.clientX - rect.left, touch.clientY - rect.top, false);
     }
   }
-
   if (e.touches.length === 0) {
     touchState.isDragging = false;
     touchState.isPinching = false;
   }
 }
 
-// 滚轮缩放事件
+// ==================== 鼠标交互 ====================
 function onWheel(e) {
   e.preventDefault();
-
-  const zoomSpeed = 0.1;
-  const delta = e.deltaY > 0 ? -zoomSpeed : zoomSpeed;
-  const newZoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, camera.zoom + delta));
-
+  const factor = e.deltaY > 0 ? 0.9 : 1.1;
+  const newZoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, camera.zoom * factor));
   if (newZoom !== camera.zoom) {
-    // 以鼠标位置为中心缩放
     const rect = canvas.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-
-    // 计算鼠标当前指向的世界坐标（基于旧的 camera.x/y 和 zoom）
-    const worldX = (mouseX / camera.zoom) + camera.x;
-    const worldY = (mouseY / camera.zoom) + camera.y;
-
-    // 更新缩放
+    const worldX = mouseX / camera.zoom + camera.x;
+    const worldY = mouseY / camera.zoom + camera.y;
     camera.zoom = newZoom;
-
-    // 计算新的 camera.x/y，使得 worldX, worldY 仍然对应屏幕上的 mouseX, mouseY
-    // 公式: mouseX = (worldX - newCameraX) * newZoom
-    // => worldX - newCameraX = mouseX / newZoom
-    // => newCameraX = worldX - (mouseX / newZoom)
-    camera.x = worldX - (mouseX / camera.zoom);
-    camera.y = worldY - (mouseY / camera.zoom);
-
-    clampCamera();
+    camera.x = worldX - mouseX / camera.zoom;
+    camera.y = worldY - mouseY / camera.zoom;
   }
 }
 
-// 鼠标移动事件
-function onCanvasMouseMove(e) {
+function onCanvasMouseDown(e) {
   const rect = canvas.getBoundingClientRect();
-  const screenX = e.clientX - rect.left;
-  const screenY = e.clientY - rect.top;
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
 
-  // 1. 处理摄像机拖拽（右键或中键，或者按住空格时左键）
-  if (camera.isDragging) {
-    const dx = screenX - camera.lastX;
-    const dy = screenY - camera.lastY;
-
-    camera.x -= dx / camera.zoom;
-    camera.y -= dy / camera.zoom;
-
-    camera.lastX = screenX;
-    camera.lastY = screenY;
-
-    clampCamera();
-    canvas.style.cursor = 'grabbing';
+  // 右键 / 中键 / Shift+左键 平移地图
+  if (e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey)) {
+    camera.isDragging = true;
+    camera.lastX = sx;
+    camera.lastY = sy;
+    camera.dragMoved = false;
+    updateCursor();
+    e.preventDefault();
     return;
   }
 
-  // 2. 更新光标样式
-  if (dragState.isDragging) {
-    canvas.style.cursor = 'grabbing';
-  } else {
-    canvas.style.cursor = 'crosshair';
-  }
-
-  // 3. 如果正在拖拽生成生物，更新位置（使用屏幕坐标绘制预览）
-  if (dragState.isDragging) {
-    dragState.currentX = screenX;
-    dragState.currentY = screenY;
-
-    // 计算拖拽距离和生成数量
-    const dx = dragState.currentX - dragState.startX;
-    const dy = dragState.currentY - dragState.startY;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    dragState.count = Math.min(10, Math.max(1, Math.floor(distance / 50)));
+  // 左键点击或拖拽批量放置
+  if (e.button === 0) {
+    if (e.altKey || selectedTool === 'inspect') {
+      handlePrimaryTap(sx, sy, true);
+      return;
+    }
+    dragState.isDragging = true;
+    dragState.startX = sx;
+    dragState.startY = sy;
+    dragState.currentX = sx;
+    dragState.currentY = sy;
+    dragState.movedDist = 0;
+    dragState.count = spawnBatchSize;
   }
 }
 
-// 鼠标按下事件
-function onCanvasMouseDown(e) {
+function onCanvasMouseMove(e) {
   const rect = canvas.getBoundingClientRect();
-  const screenX = e.clientX - rect.left;
-  const screenY = e.clientY - rect.top;
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
 
-  // 检查是否是拖拽地图操作（右键、中键或按住空格）
-  // 0:左键, 1:中键, 2:右键
-  if (e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey)) {
-    camera.isDragging = true;
-    camera.lastX = screenX;
-    camera.lastY = screenY;
+  if (camera.isDragging) {
+    const dx = sx - camera.lastX;
+    const dy = sy - camera.lastY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+      camera.dragMoved = true;
+      isFollowingInspected = false;
+    }
+    camera.x -= dx / camera.zoom;
+    camera.y -= dy / camera.zoom;
+    camera.lastX = sx;
+    camera.lastY = sy;
+    updateCursor();
+    return;
+  }
+
+  if (dragState.isDragging) {
+    dragState.currentX = sx;
+    dragState.currentY = sy;
+    const dx = sx - dragState.startX;
+    const dy = sy - dragState.startY;
+    dragState.movedDist = Math.hypot(dx, dy);
+    if (dragState.movedDist > 12) {
+      dragState.count = Math.min(18, Math.max(spawnBatchSize, Math.floor(dragState.movedDist / 24)));
+    } else {
+      dragState.count = spawnBatchSize;
+    }
     canvas.style.cursor = 'grabbing';
-    e.preventDefault();
   }
 }
 
-// 鼠标释放事件
 function onCanvasMouseUp(e) {
   if (camera.isDragging) {
     camera.isDragging = false;
-    canvas.style.cursor = 'crosshair';
+    updateCursor();
+    return;
   }
 
   if (dragState.isDragging) {
-    const rect = canvas.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
-
-    // 转换到世界坐标生成物种
-    const worldPos = screenToWorld(screenX, screenY);
-    spawnCreature(worldPos.x, worldPos.y, dragState.species, dragState.count);
-    updateStatusBar();
-
-    // 重置拖拽状态
+    const count = dragState.movedDist > 12 ? dragState.count : spawnBatchSize;
+    const sx = dragState.currentX;
+    const sy = dragState.currentY;
     resetDragState();
+    applyToolAtScreen(sx, sy, count);
+    updateCursor();
   }
 }
 
-// 鼠标离开画布
 function onCanvasMouseLeave() {
   camera.isDragging = false;
-  if (dragState.isDragging) {
-    resetDragState();
+  if (dragState.isDragging) resetDragState();
+  updateCursor();
+}
+
+function resetDragState() {
+  dragState.isDragging = false;
+  dragState.movedDist = 0;
+  dragState.count = spawnBatchSize;
+}
+
+function handlePrimaryTap(sx, sy, forceInspect = false) {
+  if (forceInspect || selectedTool === 'inspect') {
+    inspectAtScreen(sx, sy);
+  } else {
+    applyToolAtScreen(sx, sy, spawnBatchSize);
   }
 }
 
-// 重置拖拽状态
-function resetDragState() {
-  dragState.isDragging = false;
-  dragState.species = null;
-  dragState.startX = 0;
-  dragState.startY = 0;
-  dragState.currentX = 0;
-  dragState.currentY = 0;
-  dragState.count = 1;
-  canvas.style.cursor = 'crosshair';
+function applyToolAtScreen(sx, sy, count = 1) {
+  const worldPos = screenToWorld(sx, sy);
+
+  if (selectedTool === 'inspect') {
+    inspectAtScreen(sx, sy);
+    return;
+  }
+
+  if (selectedTool === 'food') {
+    const n = Math.max(2, count * 2);
+    for (let i = 0; i < n; i++) {
+      const ox = (Math.random() - 0.5) * (35 + count * 4);
+      const oy = (Math.random() - 0.5) * (35 + count * 4);
+      const pType = Math.random() < 0.45 ? 'berry' : Math.random() < 0.75 ? 'flower' : 'herb';
+      world.spawnPlant(worldPos.x + ox, worldPos.y + oy, pType, true);
+    }
+    if (particles) {
+      particles.emitRing(worldPos.x, worldPos.y, 'rgba(78, 205, 196, 0.7)', 30, 20, 1.8);
+    }
+    updateStatusBar();
+    return;
+  }
+
+  if (selectedTool === 'rock') {
+    const res = world.addRock(worldPos.x, worldPos.y, 20 + Math.random() * 14);
+    if (particles) {
+      particles.emitRing(res.rock.x, res.rock.y, res.removed ? 'rgba(248, 113, 113, 0.7)' : 'rgba(148, 163, 184, 0.7)', 28, 18, 1.5);
+    }
+    return;
+  }
+
+  spawnCreature(worldPos.x, worldPos.y, selectedTool, count);
+  updateStatusBar();
 }
 
-// 键盘事件处理
+function inspectAtScreen(sx, sy) {
+  const wp = screenToWorld(sx, sy);
+  const hitRadius = 26 / Math.max(0.5, camera.zoom);
+
+  let best = null;
+  let bestDist = hitRadius;
+
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive || c.isInsideNest) continue;
+    const d = Math.hypot(c.x - wp.x, c.y - wp.y) - c.size * 0.5;
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+
+  if (!best) {
+    for (let i = 0; i < antNests.length; i++) {
+      const n = antNests[i];
+      const d = Math.hypot(n.x - wp.x, n.y - wp.y) - n.size;
+      if (d < bestDist) {
+        bestDist = d;
+        best = n;
+      }
+    }
+  }
+
+  inspectedEntity = best;
+  if (!best) isFollowingInspected = false;
+  updateInspectorUI();
+}
+
+// ==================== 快捷控制 ====================
 function onKeyDown(e) {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
   switch (e.code) {
     case 'Space':
       e.preventDefault();
@@ -439,280 +626,416 @@ function onKeyDown(e) {
       resetGame();
       break;
     case 'KeyP':
-      // 切换信息素可视化显示
-      if (pheromoneGrid) {
-        pheromoneGrid.toggleVisibility();
-      }
+      togglePheromoneDisplay();
+      break;
+    case 'KeyC':
+      toggleStatsPanel();
+      break;
+    case 'KeyF':
+      toggleFollowInspected();
+      break;
+    case 'Digit1':
+      setSimSpeed(1);
+      break;
+    case 'Digit2':
+      setSimSpeed(2);
+      break;
+    case 'Digit3':
+      setSimSpeed(4);
       break;
   }
 }
 
-// 暂停/继续
 function togglePause() {
   isPaused = !isPaused;
   const btn = document.getElementById('btn-pause');
-  btn.textContent = isPaused ? '继续 (空格)' : '暂停 (空格)';
+  if (btn) btn.textContent = isPaused ? '▶️ 继续 (空格)' : '⏸️ 暂停 (空格)';
 }
 
-// 重置游戏
+function setSimSpeed(spd) {
+  simSpeed = spd;
+  const btn = document.getElementById('btn-speed');
+  if (btn) btn.textContent = `⏩ ${simSpeed}x`;
+}
+
+function cycleSimSpeed() {
+  const next = simSpeed === 1 ? 2 : simSpeed === 2 ? 4 : 1;
+  setSimSpeed(next);
+}
+
+function cycleBatchSize() {
+  spawnBatchSize = spawnBatchSize === 1 ? 5 : spawnBatchSize === 5 ? 12 : 1;
+  const btn = document.getElementById('btn-batch');
+  if (btn) btn.textContent = `投放 ×${spawnBatchSize}`;
+}
+
+function togglePheromoneDisplay() {
+  if (!pheromoneGrid) return;
+  pheromoneGrid.toggleVisibility();
+  const btn = document.getElementById('btn-pheromone');
+  if (btn) btn.textContent = `🧪 信息素: ${pheromoneGrid.getDisplayLabel()}`;
+}
+
+function triggerWeatherRain() {
+  if (!world) return;
+  world.triggerRain(780);
+  updateStatusBar();
+}
+
+function toggleStatsPanel() {
+  const panel = document.getElementById('stats-panel');
+  if (panel) panel.classList.toggle('hidden');
+}
+
+function toggleFollowInspected() {
+  if (!inspectedEntity) {
+    isFollowingInspected = false;
+    return;
+  }
+  isFollowingInspected = !isFollowingInspected;
+  updateInspectorUI();
+}
+
+function clearInspection() {
+  inspectedEntity = null;
+  isFollowingInspected = false;
+  updateInspectorUI();
+}
+
 function resetGame() {
-  creatures = [];
-  antNests = [];
-  generation = 0;
   isPaused = false;
-
-  // 重新初始化世界
-  world = new World(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
-  world.init();
-
-  // 重新初始化信息素网格
-  pheromoneGrid = new PheromoneGrid(CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT, 10);
-
-  document.getElementById('btn-pause').textContent = '暂停 (空格)';
-  updateStatusBar();
+  const btn = document.getElementById('btn-pause');
+  if (btn) btn.textContent = '⏸️ 暂停 (空格)';
+  loadPreset(currentPreset);
 }
 
-// 画布点击 - 放置生物
-function onCanvasClick(e) {
-  // 如果是拖拽地图结束的点击，或者是 UI 交互，则忽略
-  if (camera.isDragging || dragState.isDragging) return;
-
-  const rect = canvas.getBoundingClientRect();
-  const screenX = e.clientX - rect.left;
-  const screenY = e.clientY - rect.top;
-
-  // 转换到世界坐标
-  const worldPos = screenToWorld(screenX, screenY);
-  spawnCreature(worldPos.x, worldPos.y, selectedSpecies);
-  updateStatusBar();
-}
-
-// 生成生物
+// ==================== 物种生成 ====================
 function spawnCreature(x, y, type, count = 1) {
   for (let i = 0; i < count; i++) {
-    // 在点击位置附近随机偏移
-    const offsetX = (Math.random() - 0.5) * 30;
-    const offsetY = (Math.random() - 0.5) * 30;
-    const spawnX = x + offsetX;
-    const spawnY = y + offsetY;
+    const spread = count > 1 ? Math.min(75, 22 + count * 3) : 14;
+    const spawnX = x + (Math.random() - 0.5) * spread;
+    const spawnY = y + (Math.random() - 0.5) * spread;
 
     switch (type) {
       case 'ant':
         spawnAnt(spawnX, spawnY);
         break;
       case 'bird':
-        const bird = new Bird(spawnX, spawnY);
-        creatures.push(bird);
+        creatures.push(new Bird(spawnX, spawnY));
         break;
-      case 'anteater':
-        const anteater = new Anteater(spawnX, spawnY);
-        creatures.push(anteater);
+      case 'anteater': {
+        const p = findDryGround(spawnX, spawnY);
+        creatures.push(new Anteater(p.x, p.y));
         break;
-      case 'snake':
-        const snake = new Snake(spawnX, spawnY);
-        creatures.push(snake);
+      }
+      case 'snake': {
+        const p = findDryGround(spawnX, spawnY);
+        creatures.push(new Snake(p.x, p.y));
         break;
+      }
     }
   }
 }
 
-// 生成蚂蚁（会自动创建蚁巢）
 function spawnAnt(x, y) {
-  // 检查附近是否已有蚁巢
-  let nearestNest = findNearestNest(x, y, 100);
-
+  let nearestNest = findNearestNest(x, y, 130);
   if (!nearestNest) {
-    // 创建新蚁巢
-    nearestNest = new AntNest(x, y);
+    const p = findDryGround(x, y);
+    nearestNest = new AntNest(p.x, p.y);
     antNests.push(nearestNest);
   }
-
-  // 创建蚂蚁
-  const ant = new Ant(x, y, nearestNest.x, nearestNest.y);
+  const caste = Math.random() < 0.2 ? 'soldier' : 'worker';
+  const ant = new Ant(
+    x, y,
+    nearestNest.x, nearestNest.y,
+    GeneUtils.mutate(nearestNest.colonyGene),
+    caste,
+    nearestNest.colonyColor,
+    nearestNest.id
+  );
   creatures.push(ant);
 }
 
-// 查找最近的蚁巢
 function findNearestNest(x, y, maxDistance = Infinity) {
   let nearest = null;
   let minDist = maxDistance;
-
-  for (const nest of antNests) {
-    const dx = nest.x - x;
-    const dy = nest.y - y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
+  for (let i = 0; i < antNests.length; i++) {
+    const nest = antNests[i];
+    const dist = Math.hypot(nest.x - x, nest.y - y);
     if (dist < minDist) {
       minDist = dist;
       nearest = nest;
     }
   }
-
   return nearest;
 }
 
-// ==================== 状态栏更新 ====================
+// ==================== 状态栏与 UI 刷新 ====================
 function updateStatusBar() {
-  // 统计各物种数量（只统计存活的）
   const counts = { ant: 0, bird: 0, anteater: 0, snake: 0 };
-  creatures.forEach(c => {
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
     if (c.isAlive && counts.hasOwnProperty(c.type)) {
       counts[c.type]++;
     }
-  });
+  }
 
-  // 更新显示
   document.getElementById('count-ant').textContent = counts.ant;
   document.getElementById('count-bird').textContent = counts.bird;
   document.getElementById('count-anteater').textContent = counts.anteater;
   document.getElementById('count-snake').textContent = counts.snake;
+
+  const plantEl = document.getElementById('count-plant');
+  if (plantEl && world) plantEl.textContent = world.getPlantCount();
+
   document.getElementById('generation').textContent = generation;
+
+  const envBadge = document.getElementById('env-badge');
+  if (envBadge && world) {
+    const light = world.getLightInfo();
+    const w = world.getWeatherInfo();
+    envBadge.textContent = `${light.icon} 第${world.dayCount}天 · ${light.phaseName} · ${w.icon}${w.name}`;
+  }
+}
+
+function updateInspectorUI() {
+  const panel = document.getElementById('inspector-panel');
+  const body = document.getElementById('inspector-body');
+  UIManager.updateInspector(panel, body, inspectedEntity, isFollowingInspected);
+}
+
+function updateUIAll() {
+  updateStatusBar();
+  updateInspectorUI();
+  const chartCanvas = document.getElementById('stats-chart');
+  const statsPanel = document.getElementById('stats-panel');
+  if (chartCanvas && statsPanel && !statsPanel.classList.contains('hidden')) {
+    UIManager.drawStatsChart(chartCanvas, statsTracker);
+    UIManager.updateGeneSummary(document.getElementById('gene-summary'), statsTracker);
+  }
 }
 
 // ==================== 游戏主循环 ====================
 function gameLoop() {
   if (!isPaused) {
-    update();
+    for (let s = 0; s < simSpeed; s++) {
+      stepSimulation();
+    }
+    if (statsTracker && simTick % 15 === 0) {
+      const chartCanvas = document.getElementById('stats-chart');
+      const statsPanel = document.getElementById('stats-panel');
+      if (chartCanvas && statsPanel && !statsPanel.classList.contains('hidden')) {
+        UIManager.drawStatsChart(chartCanvas, statsTracker);
+        UIManager.updateGeneSummary(document.getElementById('gene-summary'), statsTracker);
+      }
+    }
+    if (simTick % 6 === 0) {
+      updateInspectorUI();
+    }
+    updateStatusBar();
   }
+
+  // 跟随摄像机平滑锁定目标
+  if (isFollowingInspected && inspectedEntity) {
+    if (inspectedEntity.isAlive === false) {
+      isFollowingInspected = false;
+    } else {
+      const targetCamX = inspectedEntity.x - logicalWidth / (2 * camera.zoom);
+      const targetCamY = inspectedEntity.y - logicalHeight / (2 * camera.zoom);
+      camera.x += (targetCamX - camera.x) * 0.14;
+      camera.y += (targetCamY - camera.y) * 0.14;
+    }
+  }
+
   draw();
   requestAnimationFrame(gameLoop);
 }
 
-// 更新逻辑
-function update() {
-  // 更新世界（植物再生，传入摄像机信息动态扩展世界）
+function stepSimulation() {
+  simTick++;
+
   if (world) {
-    world.update(camera, canvas.width, canvas.height);
+    world.update(camera, logicalWidth, logicalHeight, particles);
   }
 
-  // 更新信息素（蒸发）
   if (pheromoneGrid) {
-    pheromoneGrid.evaporate();
+    pheromoneGrid.evaporate(null, world ? world.weather : 'clear');
   }
 
-  // 获取各类生物列表
-  const ants = creatures.filter(c => c.isAlive && c.type === 'ant');
-  const birds = creatures.filter(c => c.isAlive && c.type === 'bird');
-  const predators = creatures.filter(c =>
-    c.isAlive && (c.type === 'anteater' || c.type === 'snake')
-  );
+  if (particles) {
+    particles.update();
+  }
 
-  // 更新所有生物
-  for (const creature of creatures) {
+  // 按类型归集并构建空间网格
+  const ants = [];
+  const birds = [];
+  const anteaters = [];
+  const snakes = [];
+  const predators = [];
+
+  antSpatialGrid.clear();
+  birdSpatialGrid.clear();
+  predatorSpatialGrid.clear();
+
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive) continue;
+    if (c.type === 'ant') {
+      ants.push(c);
+      antSpatialGrid.insert(c);
+    } else if (c.type === 'bird') {
+      birds.push(c);
+      birdSpatialGrid.insert(c);
+    } else if (c.type === 'anteater') {
+      anteaters.push(c);
+      predators.push(c);
+      predatorSpatialGrid.insert(c);
+    } else if (c.type === 'snake') {
+      snakes.push(c);
+      predators.push(c);
+      predatorSpatialGrid.insert(c);
+    }
+  }
+
+  const antPredators = [...predators, ...birds];
+
+  // 更新生物
+  for (let i = 0; i < creatures.length; i++) {
+    const creature = creatures[i];
     if (!creature.isAlive) continue;
 
     if (creature.type === 'ant') {
-      // 记录蚂蚁之前是否有食物
-      const hadFoodBefore = creature.hasFood;
-
-      // 蚂蚁的捕食者包括鸟
-      const antPredators = [...predators, ...birds];
-      creature.update(world, pheromoneGrid, antPredators, ants);
-
-      // 检查蚂蚁是否刚刚卸下食物（之前有食物，现在没有了）
-      if (hadFoodBefore && !creature.hasFood) {
-        // 找到蚂蚁所属的蚁巢
-        const nest = findNearestNest(creature.nestX, creature.nestY, 20);
-        if (nest) {
-          nest.storeFood(1);
-        }
-      }
+      const nest = findNearestNest(creature.nestX, creature.nestY, 24);
+      const localNeighbors = antSpatialGrid.queryRadius(creature.x, creature.y, creature.size * 3.2);
+      creature.update(world, pheromoneGrid, antPredators, localNeighbors, nest, particles);
     } else if (creature.type === 'bird') {
-      // 鸟使用 Boids 算法，需要传入所有鸟、蚂蚁和捕食者
-      creature.update(world, birds, ants, predators);
+      const localFlock = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.perceptionRadius);
+      const localAnts = antSpatialGrid.queryRadius(creature.x, creature.y, creature.perceptionRadius);
+      creature.update(world, localFlock, localAnts, predators, particles, birds);
     } else if (creature.type === 'anteater') {
-      // 食蚁兽追捕蚂蚁
-      creature.update(world, ants);
+      const localAnts = antSpatialGrid.queryRadius(creature.x, creature.y, creature.gene.perception);
+      creature.update(world, localAnts, pheromoneGrid, antNests, anteaters, particles);
     } else if (creature.type === 'snake') {
-      // 蛇只追捕鸟类
-      creature.update(world, birds);
+      const localBirds = birdSpatialGrid.queryRadius(creature.x, creature.y, creature.gene.perception * 3.8);
+      creature.update(world, localBirds, snakes, particles);
     }
   }
 
-  // 对所有生物进行动态边界检测
+  // 世界边界平滑折返
   if (world) {
     const bounds = world.viewBounds;
-    const padding = 10;
-    for (const creature of creatures) {
-      if (!creature.isAlive) continue;
-
-      // 左边界
-      if (creature.x < bounds.minX + padding) {
-        creature.x = bounds.minX + padding;
-        creature.vx = Math.abs(creature.vx);
+    const padding = 14;
+    for (let i = 0; i < creatures.length; i++) {
+      const c = creatures[i];
+      if (!c.isAlive) continue;
+      if (c.x < bounds.minX + padding) {
+        c.x = bounds.minX + padding;
+        c.vx = Math.abs(c.vx);
+      } else if (c.x > bounds.maxX - padding) {
+        c.x = bounds.maxX - padding;
+        c.vx = -Math.abs(c.vx);
       }
-      // 右边界
-      if (creature.x > bounds.maxX - padding) {
-        creature.x = bounds.maxX - padding;
-        creature.vx = -Math.abs(creature.vx);
-      }
-      // 上边界
-      if (creature.y < bounds.minY + padding) {
-        creature.y = bounds.minY + padding;
-        creature.vy = Math.abs(creature.vy);
-      }
-      // 下边界
-      if (creature.y > bounds.maxY - padding) {
-        creature.y = bounds.maxY - padding;
-        creature.vy = -Math.abs(creature.vy);
+      if (c.y < bounds.minY + padding) {
+        c.y = bounds.minY + padding;
+        c.vy = Math.abs(c.vy);
+      } else if (c.y > bounds.maxY - padding) {
+        c.y = bounds.maxY - padding;
+        c.vy = -Math.abs(c.vy);
       }
     }
   }
 
-  // 更新蚁巢（可能生成新蚂蚁，同时释放信息素）
-  for (const nest of antNests) {
-    const nestAnts = creatures.filter(c => c.type === 'ant' && c.isAlive);
-    const newAnt = nest.update(nestAnts, pheromoneGrid);
-    if (newAnt) {
-      creatures.push(newAnt);
+  // 更新蚁巢（孵化新蚁 + 繁盛分巢）
+  const newNests = [];
+  for (let i = 0; i < antNests.length; i++) {
+    const nest = antNests[i];
+    const res = nest.update(ants, pheromoneGrid, world, antNests, particles);
+    if (res && res.spawnedAnt && ants.length < CONFIG.MAX_ANTS_GLOBAL && creatures.length < CONFIG.MAX_CREATURES) {
+      creatures.push(res.spawnedAnt);
+      ants.push(res.spawnedAnt);
+    }
+    if (res && res.newNest) {
+      newNests.push(res.newNest);
+      // 派出 4 只随从蚁护送新蚁后
+      for (let k = 0; k < 4; k++) {
+        const a = (Math.PI * 2 * k) / 4;
+        creatures.push(new Ant(
+          res.newNest.x + Math.cos(a) * 18,
+          res.newNest.y + Math.sin(a) * 18,
+          res.newNest.x,
+          res.newNest.y,
+          GeneUtils.mutate(res.newNest.colonyGene),
+          k === 0 ? 'soldier' : 'worker',
+          res.newNest.colonyColor,
+          res.newNest.id
+        ));
+      }
+    }
+  }
+  if (newNests.length > 0) {
+    antNests.push(...newNests);
+  }
+
+  // 处理繁殖（支持有性伴侣配对后与孤立孤雌兜底）
+  handleReproduction(birds, anteaters, snakes);
+
+  // 死亡检测与尸体养分循环
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (c.isAlive && DeathUtils.shouldDie(c)) {
+      DeathUtils.handleDeath(c, world, particles);
+    } else if (!c.isAlive && !c._deathHandled) {
+      DeathUtils.handleDeath(c, world, particles);
     }
   }
 
-  // 处理繁殖
-  handleReproduction();
-
-  // 处理能量耗尽的生物死亡（并生成植物）
-  for (const creature of creatures) {
-    if (creature.isAlive && DeathUtils.shouldDie(creature)) {
-      DeathUtils.handleDeath(creature, world);
-    }
-  }
-
-  // 移除死亡的生物
   creatures = creatures.filter(c => c.isAlive && !isNaN(c.x) && !isNaN(c.y));
-
-  // 更新代数（取最大代数）
   updateGeneration();
 
-  // 更新状态栏
-  updateStatusBar();
+  if (statsTracker) {
+    statsTracker.record(simTick, creatures, world ? world.getPlantCount() : 0, generation);
+  }
 }
 
-// 处理繁殖
-function handleReproduction() {
+function handleReproduction(birds, anteaters, snakes) {
+  if (creatures.length >= CONFIG.MAX_CREATURES) return;
+
   const newCreatures = [];
+  const counts = {
+    bird: birds.length,
+    anteater: anteaters.length,
+    snake: snakes.length
+  };
 
-  for (const creature of creatures) {
-    // 检查是否怀孕期结束，生出后代
-    if (creature.pregnancyTimer === 0 && creature.reproduce) {
-      // 检查是否刚刚完成怀孕（通过检查是否有 _wasPregnant 标记）
-      if (creature._wasPregnant) {
-        const child = creature.reproduce();
-        if (child) {
-          newCreatures.push(child);
-        }
+  for (let i = 0; i < creatures.length; i++) {
+    const creature = creatures[i];
+    if (!creature.isAlive || creature.type === 'ant') continue;
+
+    if (creature.pregnancyTimer === 0 && creature._wasPregnant && creature.reproduce) {
+      if (creature.type === 'bird' && counts.bird >= CONFIG.MAX_BIRDS_GLOBAL) {
         creature._wasPregnant = false;
+        continue;
+      }
+      const child = creature.reproduce();
+      if (child) {
+        newCreatures.push(child);
+        if (particles) {
+          particles.emitHeart(creature.x, creature.y);
+        }
+      }
+      creature._wasPregnant = false;
+    }
+
+    // 孤立个体且能量充沛时允许无性繁殖保底（如玩家只放了1-2只）
+    if (creature.canReproduce && creature.canReproduce() && !creature._wasPregnant) {
+      const pop = counts[creature.type] || 0;
+      const soloReady = pop <= 2 && creature.energy > CONFIG.REPRODUCTION_THRESHOLD * 1.35;
+      const superReady = creature.energy > CONFIG.REPRODUCTION_THRESHOLD * 1.95;
+      if ((soloReady || superReady) && creature.startPregnancy(null)) {
+        creature._wasPregnant = true;
       }
     }
 
-    // 检查是否可以开始怀孕
-    if (creature.canReproduce && creature.canReproduce() && creature.startPregnancy) {
-      if (creature.startPregnancy()) {
-        creature._wasPregnant = true; // 标记正在怀孕
-      }
-    }
-
-    // 更新怀孕状态标记
     if (creature.pregnancyTimer > 0) {
       creature._wasPregnant = true;
     }
@@ -721,183 +1044,178 @@ function handleReproduction() {
   creatures.push(...newCreatures);
 }
 
-// 更新代数
 function updateGeneration() {
   let maxGen = 0;
-  for (const creature of creatures) {
-    if (creature.generation > maxGen) {
-      maxGen = creature.generation;
+  for (let i = 0; i < creatures.length; i++) {
+    if (creatures[i].generation > maxGen) {
+      maxGen = creatures[i].generation;
     }
   }
   generation = maxGen;
 }
 
-// ==================== 绘制 ====================
+// ==================== 绘制渲染 ====================
 function draw() {
-  // 清空画布
-  ctx.fillStyle = '#0f0f23';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // ----- 1. 绘制游戏世界（应用摄像机变换） -----
+  ctx.fillStyle = '#0c1120';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+
+  const viewport = {
+    minX: camera.x - 60,
+    minY: camera.y - 60,
+    maxX: camera.x + logicalWidth / camera.zoom + 60,
+    maxY: camera.y + logicalHeight / camera.zoom + 60
+  };
+
   ctx.save();
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
 
-  // 绘制世界边界 - 移除背景色，使整个世界无边界
-  /*
-  ctx.fillStyle = '#16162a'; // 稍微亮一点的背景
-  ctx.fillRect(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
-  */
+  drawGrid(viewport);
 
-  // 原有的线框边界移除，或者改为非常淡的虚线（可选）
-  /*
-  ctx.strokeStyle = '#333';
-  ctx.lineWidth = 5 / camera.zoom;
-  ctx.strokeRect(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
-  */
-
-  // 绘制网格背景（可选）
-  drawGrid();
-
-  // 绘制信息素（在食物下层）
-  if (pheromoneGrid) {
-    pheromoneGrid.draw(ctx);
-  }
-
-  // 绘制世界和植物
-  // 注意：不再检查 world.isInBounds，因为植物可能在任何地方
   if (world) {
-    world.draw(ctx);
+    world.drawTerrainGround(ctx, viewport);
   }
 
-  // 绘制蚁巢
-  for (const nest of antNests) {
+  if (pheromoneGrid) {
+    pheromoneGrid.draw(ctx, viewport);
+  }
+
+  if (world) {
+    world.draw(ctx, viewport);
+  }
+
+  for (let i = 0; i < antNests.length; i++) {
+    const nest = antNests[i];
+    if (nest.x + 50 < viewport.minX || nest.x - 50 > viewport.maxX ||
+        nest.y + 50 < viewport.minY || nest.y - 50 > viewport.maxY) continue;
     nest.draw(ctx);
   }
 
-  // 绘制所有生物
-  for (const creature of creatures) {
-    if (creature.isAlive) {
-      creature.draw(ctx);
-    }
+  // 分层绘制：地表生物（蚂蚁、蛇、食蚁兽） -> 树冠 -> 飞鸟 -> 粒子
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive || c.type === 'bird') continue;
+    if (c.x + 60 < viewport.minX || c.x - 60 > viewport.maxX ||
+        c.y + 60 < viewport.minY || c.y - 60 > viewport.maxY) continue;
+    c.draw(ctx);
+  }
+
+  if (world) {
+    world.drawCanopies(ctx, viewport);
+  }
+
+  for (let i = 0; i < creatures.length; i++) {
+    const c = creatures[i];
+    if (!c.isAlive || c.type !== 'bird') continue;
+    if (c.x + 40 < viewport.minX || c.x - 40 > viewport.maxX ||
+        c.y + 40 < viewport.minY || c.y - 40 > viewport.maxY) continue;
+    c.draw(ctx);
+  }
+
+  if (particles) {
+    particles.draw(ctx, viewport);
+  }
+
+  // 绘制被观察生物的选中准星与感知圈
+  if (inspectedEntity && (inspectedEntity.isAlive !== false)) {
+    drawInspectReticle(inspectedEntity);
   }
 
   ctx.restore();
 
-  // ----- 2. 绘制 UI（屏幕坐标，不应用摄像机变换） -----
-
-  // 如果没有生物，显示提示
-  if (creatures.length === 0 && antNests.length === 0 && !dragState.isDragging) {
-    ctx.fillStyle = '#444';
-    ctx.font = '18px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('点击地图放置物种 | 滚轮缩放 | 右键拖动地图', canvas.width / 2, canvas.height / 2);
+  // 昼夜与天气大气效果
+  if (world) {
+    world.drawAtmosphere(ctx, logicalWidth, logicalHeight);
   }
 
-  // 绘制拖拽预览
-  if (dragState.isDragging) {
+  // 空世界提示
+  if (creatures.length === 0 && antNests.length === 0 && !dragState.isDragging) {
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.55)';
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('点击或拖拽放置物种 · 滚轮缩放 · 右键拖拽移动视角', logicalWidth / 2, logicalHeight / 2);
+  }
+
+  if (dragState.isDragging && dragState.movedDist > 12) {
     drawDragPreview();
+  }
+
+  // 小地图刷新
+  const minimap = document.getElementById('minimap-canvas');
+  if (minimap) {
+    UIManager.drawMinimap(minimap, world, creatures, antNests, camera, logicalWidth, logicalHeight, inspectedEntity);
   }
 }
 
-// 绘制拖拽预览
+function drawInspectReticle(entity) {
+  ctx.save();
+  const r = (entity.size || 16) + 8;
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.6 / camera.zoom;
+  ctx.setLineDash([4 / camera.zoom, 3 / camera.zoom]);
+  ctx.beginPath();
+  ctx.arc(entity.x, entity.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (entity.gene && entity.gene.perception) {
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.beginPath();
+    ctx.arc(entity.x, entity.y, entity.gene.perception, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawDragPreview() {
   ctx.save();
-
-  // 绘制虚线从起点到当前位置
   ctx.strokeStyle = '#e94560';
   ctx.lineWidth = 2;
-  ctx.setLineDash([8, 4]);
+  ctx.setLineDash([6, 4]);
   ctx.beginPath();
   ctx.moveTo(dragState.startX, dragState.startY);
   ctx.lineTo(dragState.currentX, dragState.currentY);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 在目标位置绘制预览
-  ctx.globalAlpha = 0.6;
-
-  // 绘制预览圆圈表示放置区域
-  ctx.fillStyle = 'rgba(233, 69, 96, 0.2)';
+  ctx.fillStyle = 'rgba(233, 69, 96, 0.16)';
   ctx.strokeStyle = '#e94560';
-  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(dragState.currentX, dragState.currentY, 30 + dragState.count * 3, 0, Math.PI * 2);
+  ctx.arc(dragState.currentX, dragState.currentY, 22 + dragState.count * 2.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // 显示将要生成的数量
-  ctx.globalAlpha = 1;
-  ctx.font = 'bold 16px sans-serif';
+  ctx.font = 'bold 14px sans-serif';
   ctx.fillStyle = '#fff';
   ctx.strokeStyle = '#000';
   ctx.lineWidth = 3;
-  const countText = `×${dragState.count}`;
-  ctx.strokeText(countText, dragState.currentX + 25, dragState.currentY - 20);
-  ctx.fillText(countText, dragState.currentX + 25, dragState.currentY - 20);
-
+  const label = selectedTool === 'food' ? `🌱 ×${dragState.count * 2}` : `×${dragState.count}`;
+  ctx.strokeText(label, dragState.currentX + 20, dragState.currentY - 18);
+  ctx.fillText(label, dragState.currentX + 20, dragState.currentY - 18);
   ctx.restore();
 }
 
-// 绘制网格背景
-function drawGrid() {
-  ctx.strokeStyle = '#1a1a3a';
-  // 同样根据缩放调整网格线宽
+function drawGrid(viewport) {
+  ctx.strokeStyle = 'rgba(30, 41, 69, 0.45)';
   ctx.lineWidth = 1 / camera.zoom;
+  const gridSize = 60;
 
-  const gridSize = 50;
+  const startX = Math.floor(viewport.minX / gridSize) * gridSize;
+  const startY = Math.floor(viewport.minY / gridSize) * gridSize;
 
-  // 计算当前屏幕可见的世界坐标范围
-  const viewLeft = camera.x;
-  const viewTop = camera.y;
-  const viewRight = camera.x + canvas.width / camera.zoom;
-  const viewBottom = camera.y + canvas.height / camera.zoom;
-
-  // 对齐网格
-  const startX = Math.floor(viewLeft / gridSize) * gridSize;
-  const startY = Math.floor(viewTop / gridSize) * gridSize;
-
-  // 垂直线
-  for (let x = startX; x <= viewRight; x += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(x, viewTop);
-    ctx.lineTo(x, viewBottom);
-    ctx.stroke();
+  ctx.beginPath();
+  for (let x = startX; x <= viewport.maxX; x += gridSize) {
+    ctx.moveTo(x, viewport.minY);
+    ctx.lineTo(x, viewport.maxY);
   }
-
-  // 水平线
-  for (let y = startY; y <= viewBottom; y += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(viewLeft, y);
-    ctx.lineTo(viewRight, y);
-    ctx.stroke();
+  for (let y = startY; y <= viewport.maxY; y += gridSize) {
+    ctx.moveTo(viewport.minX, y);
+    ctx.lineTo(viewport.maxX, y);
   }
-
-  // 可选：绘制原点或中心十字线，作为参考
-  const centerX = CONFIG.WORLD_WIDTH / 2;
-  const centerY = CONFIG.WORLD_HEIGHT / 2;
-
-  if (centerX >= viewLeft && centerX <= viewRight) {
-    ctx.strokeStyle = '#2a2a4a';
-    ctx.lineWidth = 2 / camera.zoom;
-    ctx.beginPath();
-    ctx.moveTo(centerX, viewTop);
-    ctx.lineTo(centerX, viewBottom);
-    ctx.stroke();
-  }
-
-  if (centerY >= viewTop && centerY <= viewBottom) {
-    ctx.strokeStyle = '#2a2a4a';
-    ctx.lineWidth = 2 / camera.zoom;
-    ctx.beginPath();
-    ctx.moveTo(viewLeft, centerY);
-    ctx.lineTo(viewRight, centerY);
-    ctx.stroke();
-  }
+  ctx.stroke();
 }
 
-// 阻止右键菜单
 window.addEventListener('contextmenu', e => e.preventDefault());
-
-// ==================== 启动游戏 ====================
 window.addEventListener('DOMContentLoaded', init);

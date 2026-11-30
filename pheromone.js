@@ -1,159 +1,129 @@
-// ==================== 信息素网格类 ====================
-// 用于蚁群算法中的信息素系统
-// Requirements: 3.2, 3.3, 3.4
+// ==================== 多通道信息素网格类 ====================
+// 支持 food（食物路径）、home（归巢线索）、alarm（危险警报）三通道信息素
 
 class PheromoneGrid {
-  /**
-   * 创建信息素网格
-   * @param {number} width - 初始世界宽度
-   * @param {number} height - 初始世界高度
-   * @param {number} cellSize - 每个网格单元的大小（像素）
-   */
-  constructor(width, height, cellSize = 10) {
+  constructor(width, height, cellSize = 12) {
     this.width = width;
     this.height = height;
     this.cellSize = cellSize;
-    
-    // 使用 Map 存储稀疏网格
-    // Key: "row,col"
-    // Value: strength
-    this.grid = new Map();
-    
-    // 蒸发率
+
+    this.channels = {
+      food: new Map(),
+      home: new Map(),
+      alarm: new Map()
+    };
+    // 兼容旧代码引用
+    this.grid = this.channels.food;
+
+    this.evaporationRates = {
+      food: CONFIG.PHEROMONE_EVAPORATION,
+      home: 0.992,
+      alarm: 0.955
+    };
     this.evaporationRate = CONFIG.PHEROMONE_EVAPORATION;
-    
-    // 最大信息素浓度
+
+    this.maxStrengths = {
+      food: 255,
+      home: 150,
+      alarm: 200
+    };
     this.maxStrength = 255;
-    
-    // 是否显示信息素可视化
+
+    // 'all' | 'food_alarm' | 'off'
+    this.displayMode = 'all';
     this.visible = true;
   }
 
-  /**
-   * 初始化网格
-   */
   initGrid() {
-    this.grid.clear();
+    this.channels.food.clear();
+    this.channels.home.clear();
+    this.channels.alarm.clear();
   }
 
-  /**
-   * 将世界坐标转换为网格坐标
-   * @param {number} x - 世界x坐标
-   * @param {number} y - 世界y坐标
-   * @returns {{col: number, row: number}} 网格坐标
-   */
   worldToGrid(x, y) {
-    // 允许负坐标
-    const col = Math.floor(x / this.cellSize);
-    const row = Math.floor(y / this.cellSize);
-    return { col, row };
+    return {
+      col: Math.floor(x / this.cellSize),
+      row: Math.floor(y / this.cellSize)
+    };
   }
-  
-  /**
-   * 检查坐标是否在核心区域内（仅用于可视化或其他逻辑，不限制信息素放置）
-   */
+
   isInBounds(x, y) {
-    // 只要是有效数字都可以
     return !isNaN(x) && !isNaN(y);
   }
 
-  /**
-   * 在指定位置释放信息素
-   * @param {number} x - 世界x坐标
-   * @param {number} y - 世界y坐标
-   * @param {number} amount - 释放的信息素量
-   */
-  deposit(x, y, amount = CONFIG.PHEROMONE_DEPOSIT) {
+  deposit(x, y, amount = CONFIG.PHEROMONE_DEPOSIT, channel = 'food') {
+    const map = this.channels[channel];
+    if (!map || !this.isInBounds(x, y)) return;
     const { col, row } = this.worldToGrid(x, y);
     const key = `${row},${col}`;
-    
-    const currentStrength = this.grid.get(key) || 0;
-    
-    // 增加信息素浓度，但不超过最大值
-    this.grid.set(key, Math.min(
-      this.maxStrength,
-      currentStrength + amount
-    ));
+    const maxVal = this.maxStrengths[channel] || 255;
+    const current = map.get(key) || 0;
+    map.set(key, Math.min(maxVal, current + amount));
   }
 
-  /**
-   * 信息素蒸发
-   * @param {number} rate - 蒸发率
-   */
-  evaporate(rate = this.evaporationRate) {
-    // 遍历 Map 中所有活跃的信息素
-    for (const [key, strength] of this.grid.entries()) {
-      const newStrength = strength * rate;
-      
-      if (newStrength < 0.1) {
-        // 如果浓度太低，直接移除该记录，保持 Map 稀疏且高效
-        this.grid.delete(key);
-      } else {
-        this.grid.set(key, newStrength);
+  evaporate(customRate = null, weather = 'clear') {
+    const weatherFactor = weather === 'rain' ? 0.993 : 1.0;
+
+    for (const channel of ['food', 'home', 'alarm']) {
+      const map = this.channels[channel];
+      const baseRate = (customRate && channel === 'food')
+        ? customRate
+        : this.evaporationRates[channel];
+      const rate = baseRate * weatherFactor;
+
+      for (const [key, strength] of map.entries()) {
+        const next = strength * rate;
+        if (next < 0.25) {
+          map.delete(key);
+        } else {
+          map.set(key, next);
+        }
       }
     }
   }
 
-  /**
-   * 获取指定位置的信息素浓度
-   * @param {number} x - 世界x坐标
-   * @param {number} y - 世界y坐标
-   * @returns {number} 信息素浓度
-   */
-  getStrength(x, y) {
+  getStrength(x, y, channel = 'food') {
+    const map = this.channels[channel];
+    if (!map) return 0;
     const { col, row } = this.worldToGrid(x, y);
-    return this.grid.get(`${row},${col}`) || 0;
+    return map.get(`${row},${col}`) || 0;
   }
 
-  /**
-   * 获取指定位置周围的信息素浓度
-   */
-  getSurroundingStrength(x, y, radius = 1) {
+  getSurroundingStrength(x, y, radius = 1, channel = 'food') {
+    const map = this.channels[channel];
+    if (!map) return [];
     const { col, row } = this.worldToGrid(x, y);
     const surrounding = [];
-    
+
     for (let dr = -radius; dr <= radius; dr++) {
       for (let dc = -radius; dc <= radius; dc++) {
-        if (dr === 0 && dc === 0) continue; // 跳过自身位置
-        
+        if (dr === 0 && dc === 0) continue;
         const newRow = row + dr;
         const newCol = col + dc;
-        const key = `${newRow},${newCol}`;
-        
-        const strength = this.grid.get(key) || 0;
-        
-        // 即使浓度为0也返回位置信息，以便算法判断
+        const strength = map.get(`${newRow},${newCol}`) || 0;
         surrounding.push({
           row: newRow,
           col: newCol,
-          strength: strength,
-          // 返回该网格中心的世界坐标
+          strength,
           worldX: (newCol + 0.5) * this.cellSize,
           worldY: (newRow + 0.5) * this.cellSize
         });
       }
     }
-    
     return surrounding;
   }
 
-  /**
-   * 获取信息素浓度最高的方向（备用方法）
-   */
-  getStrongestDirection(x, y, radius = 1) {
-    const surrounding = this.getSurroundingStrength(x, y, radius);
-    
+  getStrongestDirection(x, y, radius = 1, channel = 'food') {
+    const surrounding = this.getSurroundingStrength(x, y, radius, channel);
     if (surrounding.length === 0) return null;
-    
+
     let strongest = surrounding[0];
-    for (const cell of surrounding) {
-      if (cell.strength > strongest.strength) {
-        strongest = cell;
+    for (let i = 1; i < surrounding.length; i++) {
+      if (surrounding[i].strength > strongest.strength) {
+        strongest = surrounding[i];
       }
     }
-    
-    if (strongest.strength === 0) return null;
-    
+    if (strongest.strength <= 0.3) return null;
     return {
       x: strongest.worldX,
       y: strongest.worldY,
@@ -162,121 +132,126 @@ class PheromoneGrid {
   }
 
   /**
-   * ACO 轮盘赌概率选择方向（真实蚁群行为）
-   * 
-   * 真实蚂蚁不会总是走信息素最浓的路，而是：
-   * - 浓度越高，被选中的概率越大（但不是 100%）
-   * - 倾向于沿当前行进方向前进（航向惯性）
-   * - 公式: P(i) ∝ τ_i^α × headingBias_i
-   * 
-   * @param {number} x - 世界x坐标
-   * @param {number} y - 世界y坐标
-   * @param {number} vx - 当前速度x分量
-   * @param {number} vy - 当前速度y分量
-   * @param {number} radius - 搜索网格半径
-   * @param {number} alpha - 信息素影响因子（越大越偏好强路径）
-   * @returns {Object|null} {x, y, strength} 或 null
+   * ACO 轮盘赌概率选择方向
    */
-  selectDirectionProbabilistic(x, y, vx, vy, radius = 2, alpha = 2) {
-    const surrounding = this.getSurroundingStrength(x, y, radius);
-    
-    // 仅考虑有信息素的格子
-    const candidates = surrounding.filter(cell => cell.strength > 0.5);
+  selectDirectionProbabilistic(x, y, vx, vy, radius = 2, alpha = 2, channel = 'food') {
+    const surrounding = this.getSurroundingStrength(x, y, radius, channel);
+    const candidates = surrounding.filter(cell => cell.strength > 0.6);
     if (candidates.length === 0) return null;
-    
-    // 归一化当前航向
+
     const speed = Math.sqrt(vx * vx + vy * vy);
     const headingX = speed > 0.01 ? vx / speed : 0;
     const headingY = speed > 0.01 ? vy / speed : 0;
-    
-    // 为每个候选格子计算选择权重
+
     let totalWeight = 0;
     const weighted = [];
-    
-    for (const cell of candidates) {
+
+    for (let i = 0; i < candidates.length; i++) {
+      const cell = candidates[i];
       const dx = cell.worldX - x;
       const dy = cell.worldY - y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      
       if (dist < 0.01) continue;
-      
-      // 航向偏置：与当前方向的点积，映射到 [0.1, 1.0]
-      // 前方 ≈ 1.0, 侧面 ≈ 0.55, 后方 ≈ 0.1
+
       const dot = headingX * (dx / dist) + headingY * (dy / dist);
-      const headingBias = Math.max(0.1, (dot + 1) / 2);
-      
-      // ACO 概率公式: τ^α × headingBias
+      const headingBias = Math.max(0.12, (dot + 1) / 2);
       const weight = Math.pow(cell.strength, alpha) * headingBias;
       totalWeight += weight;
       weighted.push({ cell, weight });
     }
-    
+
     if (totalWeight <= 0 || weighted.length === 0) return null;
-    
-    // 轮盘赌选择
+
     let r = Math.random() * totalWeight;
-    for (const item of weighted) {
-      r -= item.weight;
+    for (let i = 0; i < weighted.length; i++) {
+      r -= weighted[i].weight;
       if (r <= 0) {
-        return {
-          x: item.cell.worldX,
-          y: item.cell.worldY,
-          strength: item.cell.strength
-        };
+        const c = weighted[i].cell;
+        return { x: c.worldX, y: c.worldY, strength: c.strength };
       }
     }
-    
-    // 兜底
-    const last = weighted[weighted.length - 1];
-    return { x: last.cell.worldX, y: last.cell.worldY, strength: last.cell.strength };
+
+    const last = weighted[weighted.length - 1].cell;
+    return { x: last.worldX, y: last.worldY, strength: last.strength };
   }
 
   /**
-   * 绘制信息素可视化
+   * 捕食者嗅探附近强信息素轨迹（用于食蚁兽循迹追踪蚂蚁）
    */
-  draw(ctx) {
-    if (!this.visible) return;
-    
-    // 获取当前视口范围，只绘制可见区域
-    // 这需要从外部传入 camera 或者计算，这里简化处理：
-    // 遍历所有点会比较慢如果点很多。但由于我们已经删除了低浓度点，通常不会太多。
-    // 如果性能成为问题，可以考虑空间索引。
-    
-    ctx.fillStyle = 'rgba(0, 255, 150, 0.6)'; // 基础颜色，透明度由 globalAlpha 控制
-    
-    for (const [key, strength] of this.grid.entries()) {
-      if (strength <= 0.5) continue; // 忽略太淡的
-      
-      const [rowStr, colStr] = key.split(',');
-      const row = parseInt(rowStr);
-      const col = parseInt(colStr);
-      
-      const alpha = Math.min(0.6, strength / this.maxStrength);
-      ctx.fillStyle = `rgba(0, 255, 150, ${alpha})`;
-      
-      ctx.fillRect(
-        col * this.cellSize,
-        row * this.cellSize,
-        this.cellSize,
-        this.cellSize
-      );
+  sniffTrail(x, y, radius = 3) {
+    const bestFood = this.getStrongestDirection(x, y, radius, 'food');
+    if (bestFood && bestFood.strength > 8) return bestFood;
+    const bestHome = this.getStrongestDirection(x, y, radius, 'home');
+    if (bestHome && bestHome.strength > 10) return bestHome;
+    return null;
+  }
+
+  drawChannel(ctx, channel, rgbaPrefix, maxDisplayAlpha, minThreshold, viewport) {
+    const map = this.channels[channel];
+    if (!map || map.size === 0) return;
+
+    const maxVal = this.maxStrengths[channel] || 255;
+    const size = this.cellSize;
+
+    for (const [key, strength] of map.entries()) {
+      if (strength <= minThreshold) continue;
+      const comma = key.indexOf(',');
+      const row = parseInt(key.slice(0, comma), 10);
+      const col = parseInt(key.slice(comma + 1), 10);
+      const wx = col * size;
+      const wy = row * size;
+
+      if (viewport && (wx + size < viewport.minX || wx > viewport.maxX ||
+          wy + size < viewport.minY || wy > viewport.maxY)) {
+        continue;
+      }
+
+      const alpha = Math.min(maxDisplayAlpha, (strength / maxVal) * maxDisplayAlpha * 1.4);
+      ctx.fillStyle = `${rgbaPrefix}${alpha.toFixed(3)})`;
+      ctx.fillRect(wx, wy, size, size);
     }
   }
 
-  /**
-   * 切换信息素可视化显示
-   */
-  toggleVisibility() {
-    this.visible = !this.visible;
+  draw(ctx, viewport = null) {
+    if (!this.visible || this.displayMode === 'off') return;
+
+    if (this.displayMode === 'all') {
+      this.drawChannel(ctx, 'home', 'rgba(56, 189, 248, ', 0.22, 2.0, viewport);
+    }
+    this.drawChannel(ctx, 'food', 'rgba(16, 245, 165, ', 0.58, 0.8, viewport);
+    this.drawChannel(ctx, 'alarm', 'rgba(255, 77, 79, ', 0.62, 1.5, viewport);
   }
-  
-  // ... 其他辅助方法保持不变或者不再需要
-  
+
+  toggleVisibility() {
+    if (this.displayMode === 'all') {
+      this.displayMode = 'food_alarm';
+      this.visible = true;
+    } else if (this.displayMode === 'food_alarm') {
+      this.displayMode = 'off';
+      this.visible = false;
+    } else {
+      this.displayMode = 'all';
+      this.visible = true;
+    }
+    return this.displayMode;
+  }
+
+  getDisplayLabel() {
+    if (this.displayMode === 'all') return '全部';
+    if (this.displayMode === 'food_alarm') return '食物/警报';
+    return '隐藏';
+  }
+
   getStats() {
     let totalStrength = 0;
-    for (const strength of this.grid.values()) {
+    for (const strength of this.channels.food.values()) {
       totalStrength += strength;
     }
-    return { totalStrength, activeCells: this.grid.size };
+    return {
+      totalStrength,
+      activeCells: this.channels.food.size + this.channels.home.size + this.channels.alarm.size,
+      foodCells: this.channels.food.size,
+      alarmCells: this.channels.alarm.size
+    };
   }
 }

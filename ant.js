@@ -1,99 +1,185 @@
-// ==================== 蚂蚁类 ====================
-// 实现蚁群算法行为
-// Requirements: 2.1, 3.1, 3.2, 3.3, 3.5
+// ==================== 蚂蚁类与蚁巢类 ====================
+// 支持多通道信息素（food/home/alarm）、工蚁/兵蚁分工、巢穴基因进化与分巢迁徙
 
-/**
- * 蚂蚁类 - 使用蚁群算法进行觅食
- */
 class Ant extends Creature {
-  /**
-   * 创建蚂蚁
-   * @param {number} x - 初始x坐标
-   * @param {number} y - 初始y坐标
-   * @param {number} nestX - 蚁巢x坐标
-   * @param {number} nestY - 蚁巢y坐标
-   * @param {Object} gene - 基因（可选）
-   */
-  constructor(x, y, nestX, nestY, gene = null) {
+  constructor(x, y, nestX, nestY, gene = null, caste = 'worker', colonyColor = null, colonyId = 1) {
     super(x, y, 'ant', gene);
-    
-    // 蚁巢位置
+
     this.nestX = nestX;
     this.nestY = nestY;
-    
-    // 状态
+    this.colonyId = colonyId;
+    this.colonyColor = colonyColor || this.color;
+    this.caste = caste; // 'worker' | 'soldier'
+
+    if (this.caste === 'soldier') {
+      this.baseSize *= 1.32;
+      this.size = this.baseSize;
+      this.maxHp = Math.round(this.maxHp * 2.3);
+      this.hp = this.maxHp;
+    }
+
     this.hasFood = false;
+    this.carriedEnergy = 0;
     this.fleeTimer = 0;
+    this.biteCooldown = 0;
     this.isInsideNest = false;
     this.stayInNestTimer = 0;
+    this.stepsAwayFromNest = 0;
+    this.walkPhase = Math.random() * Math.PI * 2;
   }
 
   getSizeDivisor() {
     return 1;
   }
 
-  /**
-   * 更新蚂蚁状态
-   */
-  update(world, pheromoneGrid, predators = [], neighbors = []) {
+  update(world, pheromoneGrid, predators = [], neighbors = [], nest = null, particles = null) {
     if (!this.isAlive) return;
 
-    // 在蚁巢内休息
+    this.updateLifecycle();
+    if (this.biteCooldown > 0) this.biteCooldown--;
+
+    // 巢内休整
     if (this.isInsideNest) {
       if (this.stayInNestTimer > 0) {
         this.stayInNestTimer--;
+        this.stateLabel = '巢内休整';
         return;
       } else {
         this.leaveNest();
         return;
       }
     }
-    
+
     this.updateReproductionTimers();
-    
-    // 检查天敌
+
+    // 检测附近天敌
     const nearbyPredator = this.findNearbyPredator(predators);
-    if (nearbyPredator) {
-      this.fleeFrom(nearbyPredator);
-      this.fleeTimer = 30;
-    }
-    
-    // 行为决策
-    if (this.fleeTimer > 0) {
-      this.fleeTimer--;
-    } else if (this.hasFood) {
-      this.returnToNest();
-    } else if (this.energy < CONFIG.INITIAL_ENERGY * 0.3) {
-      // 能量不足 → 返回巢穴补给（真实蚂蚁行为：能量驱动回巢）
-      this.returnToNest();
+    const alarmHere = pheromoneGrid.getStrength(this.x, this.y, 'alarm');
+
+    if (this.caste === 'soldier') {
+      this.updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, particles);
     } else {
-      this.searchForFood(world, pheromoneGrid);
+      this.updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, nest, particles);
     }
-    
-    // 分离行为
+
+    // 蚂蚁间分离 + 地形绕行
     if (neighbors && neighbors.length > 0) {
       this.separate(neighbors);
     }
+    this.avoidObstacles(world, 2.2);
 
-    this.moveAnt(world);
+    this.moveAnt();
     this.depositPheromone(pheromoneGrid);
-    this.consumeEnergy(1, 0.005, 0.01);
-    
-    // 检查到达蚁巢（携带食物回巢 或 低能量返巢休息）
-    if (this.hasFood || this.energy < CONFIG.INITIAL_ENERGY * 0.3) {
-      this.checkNestArrival();
+
+    const speedRatio = this.caste === 'soldier' ? 1.15 : 1.0;
+    this.consumeEnergy(speedRatio, 0.004, 0.009);
+
+    // 到达蚁巢检测（携带食物回巢 或 巢中有余粮且自身极度饥饿时回巢进食）
+    const canEatAtNest = nest && nest.foodStored >= 0.5;
+    if (this.hasFood || (canEatAtNest && this.energy < CONFIG.INITIAL_ENERGY * 0.28)) {
+      this.checkNestArrival(nest, particles);
     }
-    
+
     if (!this.hasFood && this.fleeTimer === 0) {
-      this.checkFoodPickup(world);
+      this.checkFoodPickup(world, particles);
     }
   }
 
-  /**
-   * 离开蚁巢
-   */
+  updateWorker(world, pheromoneGrid, nearbyPredator, alarmHere, nest, particles) {
+    if (nearbyPredator) {
+      this.fleeFrom(nearbyPredator, 0.35);
+      this.fleeTimer = 35;
+      this.stateLabel = '惊慌逃避';
+      // 释放警报信息素，召唤兵蚁并警示同伴
+      pheromoneGrid.deposit(this.x, this.y, 48, 'alarm');
+      if (particles && Math.random() < 0.2) {
+        particles.emitRing(this.x, this.y, 'rgba(255, 77, 79, 0.55)', 18, 16, 1.2);
+      }
+      return;
+    }
+
+    if (this.fleeTimer > 0) {
+      this.fleeTimer--;
+      this.stateLabel = '警戒躲避';
+      return;
+    }
+
+    if (this.hasFood) {
+      this.stateLabel = '携食回巢';
+      this.returnToNest(pheromoneGrid);
+      return;
+    }
+
+    // 仅当蚁巢有储粮时才低能量回巢补给，避免空巢死循环
+    if (this.energy < CONFIG.INITIAL_ENERGY * 0.26 && nest && nest.foodStored >= 0.5) {
+      this.stateLabel = '回巢觅食';
+      this.returnToNest(pheromoneGrid);
+      return;
+    }
+
+    // 感知到强烈警报信息素时暂时避开危险区
+    if (alarmHere > 35) {
+      const strongAlarm = pheromoneGrid.getStrongestDirection(this.x, this.y, 2, 'alarm');
+      if (strongAlarm) {
+        this.fleeFrom(strongAlarm, 0.4);
+        this.stateLabel = '避开危险';
+        return;
+      }
+    }
+
+    this.stateLabel = '寻觅食物';
+    this.searchForFood(world, pheromoneGrid);
+  }
+
+  updateSoldier(world, pheromoneGrid, nearbyPredator, alarmHere, particles) {
+    if (nearbyPredator) {
+      this.stateLabel = '御敌撕咬';
+      this.moveTowards(nearbyPredator.x, nearbyPredator.y, 0.35);
+      const dist = this.distanceTo(nearbyPredator);
+      if (dist <= this.size + (nearbyPredator.size || 8) + 6 && this.biteCooldown === 0) {
+        this.biteCooldown = 36;
+        // 兵蚁蜇咬可驱赶食蚁兽并伤害俯冲的鸟类，但不会秒杀大型食蚁兽
+        const dmg = nearbyPredator.type === 'anteater'
+          ? 1.5
+          : Math.round(5 + this.gene.size * 2);
+        nearbyPredator.takeDamage(dmg, particles);
+        if (nearbyPredator.registerAntBite) {
+          nearbyPredator.registerAntBite(this);
+        }
+        pheromoneGrid.deposit(this.x, this.y, 55, 'alarm');
+      }
+      return;
+    }
+
+    // 响应警报信息素支援
+    const alarmDir = pheromoneGrid.getStrongestDirection(this.x, this.y, 3, 'alarm');
+    if (alarmDir && alarmDir.strength > 6) {
+      this.stateLabel = '支援警报';
+      this.moveTowards(alarmDir.x, alarmDir.y, 0.3);
+      return;
+    }
+
+    // 携带食物也顺便回巢
+    if (this.hasFood) {
+      this.stateLabel = '搬运回巢';
+      this.returnToNest(pheromoneGrid);
+      return;
+    }
+
+    // 巡逻蚁巢周边半径 ~170px
+    const distToNest = Math.hypot(this.x - this.nestX, this.y - this.nestY);
+    if (distToNest > 180) {
+      this.stateLabel = '巡逻归巢';
+      this.moveTowards(this.nestX, this.nestY, 0.18);
+    } else {
+      this.stateLabel = '巡逻警戒';
+      this.wander(0.45);
+    }
+  }
+
   leaveNest() {
     this.isInsideNest = false;
+    this.stepsAwayFromNest = 0;
     const angle = Math.random() * Math.PI * 2;
     this.x = this.nestX + Math.cos(angle) * 20;
     this.y = this.nestY + Math.sin(angle) * 20;
@@ -101,202 +187,182 @@ class Ant extends Creature {
     this.vy = Math.sin(angle);
   }
 
-  /**
-   * 分离行为 - 避免与其他蚂蚁重叠
-   */
   separate(neighbors) {
-    const separationRadius = this.size * 2.5;
+    const separationRadius = this.size * 2.4;
     let sumX = 0;
     let sumY = 0;
     let count = 0;
 
-    for (const neighbor of neighbors) {
-      if (neighbor === this || !neighbor.isAlive) continue;
+    for (let i = 0; i < neighbors.length; i++) {
+      const neighbor = neighbors[i];
+      if (neighbor === this || !neighbor.isAlive || neighbor.isInsideNest) continue;
 
-      const dist = this.distanceTo(neighbor);
+      const dx = this.x - neighbor.x;
+      const dy = this.y - neighbor.y;
+      const distSq = dx * dx + dy * dy;
 
-      if (dist < separationRadius) {
+      if (distSq < separationRadius * separationRadius) {
+        const dist = Math.sqrt(distSq);
         if (dist < 1.0) {
           const angle = Math.random() * Math.PI * 2;
-          sumX += Math.cos(angle) * 10;
-          sumY += Math.sin(angle) * 10;
+          sumX += Math.cos(angle) * 6;
+          sumY += Math.sin(angle) * 6;
         } else {
-          const dx = this.x - neighbor.x;
-          const dy = this.y - neighbor.y;
           const force = Math.pow((separationRadius - dist) / separationRadius, 2);
-          sumX += (dx / dist) * force * 5;
-          sumY += (dy / dist) * force * 5;
+          sumX += (dx / dist) * force * 4;
+          sumY += (dy / dist) * force * 4;
         }
         count++;
       }
     }
 
     if (count > 0) {
-      const separationWeight = 3.0;
-      this.vx += (sumX / count) * separationWeight;
-      this.vy += (sumY / count) * separationWeight;
-      
-      if (count > 2) {
+      this.vx += (sumX / count) * 2.4;
+      this.vy += (sumY / count) * 2.4;
+      if (count > 3) {
         const jitterAngle = Math.random() * Math.PI * 2;
-        const jitterStrength = Math.min(2.0, count * 0.2);
-        this.vx += Math.cos(jitterAngle) * jitterStrength;
-        this.vy += Math.sin(jitterAngle) * jitterStrength;
+        this.vx += Math.cos(jitterAngle) * 0.6;
+        this.vy += Math.sin(jitterAngle) * 0.6;
       }
-
       this.normalizeVelocity();
     }
   }
 
-  /**
-   * 蚂蚁移动
-   */
   moveAnt() {
-    const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
-    if (currentSpeed < 0.1) {
+    const speedMag = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    if (speedMag < 0.1) {
       const randomAngle = Math.random() * Math.PI * 2;
       this.vx = Math.cos(randomAngle);
       this.vy = Math.sin(randomAngle);
     }
-    
-    this.move(1);
+    const speedMult = this.fleeTimer > 0 ? 1.25 : this.caste === 'soldier' ? 1.08 : 1.0;
+    this.move(speedMult);
+    this.stepsAwayFromNest++;
+    this.walkPhase += 0.35 * this.gene.speed;
   }
 
-  /**
-   * 寻找食物
-   * 真实蚂蚁行为：视觉优先发现食物 → 信息素概率引导 → 随机漫游探索
-   */
   searchForFood(world, pheromoneGrid) {
-    // 1. 视觉优先：感知范围内直接发现食物
     const nearestPlant = world.getNearestPlant(this.x, this.y, this.gene.perception);
-    
     if (nearestPlant) {
-      this.moveTowards(nearestPlant.x, nearestPlant.y);
-    } else {
-      // 2. 信息素引导：ACO 概率性跟随
-      this.followPheromone(pheromoneGrid);
+      this.stateLabel = '采集食物';
+      this.moveTowards(nearestPlant.x, nearestPlant.y, 0.28);
+      return;
     }
+
+    // 夜晚适当收缩探索半径
+    const light = world.getLightInfo ? world.getLightInfo() : null;
+    const maxExplore = light && light.isNight ? 360 : 650;
+    const distToNest = Math.hypot(this.x - this.nestX, this.y - this.nestY);
+    if (distToNest > maxExplore) {
+      this.moveTowards(this.nestX, this.nestY, 0.15);
+      return;
+    }
+
+    this.followPheromone(pheromoneGrid);
   }
 
-  /**
-   * 跟随信息素（ACO 概率选择）
-   * 
-   * 真实蚂蚁行为：
-   * - 不是总走最浓的路，而是概率性选择（轮盘赌）
-   * - 浓度高的路径被选中概率更大，但总有蚂蚁选择其他方向
-   * - 这天然避免了所有蚂蚁聚集在同一点
-   */
   followPheromone(pheromoneGrid) {
-    // ACO 轮盘赌选择方向（传入当前航向用于惯性偏置）
+    const toNestDist = Math.hypot(this.nestX - this.x, this.nestY - this.y);
+    if (toNestDist < 70) {
+      this.wander(0.45);
+      return;
+    }
+
     const selected = pheromoneGrid.selectDirectionProbabilistic(
-      this.x, this.y, this.vx, this.vy, 2, 2
+      this.x, this.y, this.vx, this.vy, 2, 2, 'food'
     );
-    
+
     if (selected) {
-      // 巢穴附近不跟随信息素，促使蚂蚁向外探索
-      const toNestDist = Math.sqrt(
-        Math.pow(this.nestX - this.x, 2) + Math.pow(this.nestY - this.y, 2)
-      );
-      if (toNestDist < 80) {
-        this.wander();
-        return;
-      }
-      
+      this.stateLabel = '循味追踪';
       const dx = selected.x - this.x;
       const dy = selected.y - this.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      
       if (dist > 0) {
-        // 平滑转向：保持一定的当前惯性，不会急转弯
-        const pheromoneWeight = 0.5;
-        this.vx = this.vx * (1 - pheromoneWeight) + (dx / dist) * pheromoneWeight;
-        this.vy = this.vy * (1 - pheromoneWeight) + (dy / dist) * pheromoneWeight;
+        const w = 0.52;
+        this.vx = this.vx * (1 - w) + (dx / dist) * w;
+        this.vy = this.vy * (1 - w) + (dy / dist) * w;
         this.normalizeVelocity();
       }
     } else {
-      // 无信息素可循：随机漫游探索新区域
-      this.wander();
+      this.wander(0.5);
     }
   }
 
-  /**
-   * 释放信息素
-   * 
-   * 真实蚂蚁行为：
-   * - 携带食物回巢时沿途均匀释放信息素
-   * - 每步释放量相同（短路径强化靠的是时间效应，不是单次释放量）
-   *   → 短路径往返更快 → 单位时间更多趟次 → 累积浓度更高
-   *   → 长路径往返慢 → 信息素在等待间蒸发 → 浓度低
-   * - 巢穴附近不释放，避免入口信息素堆积干扰搜索方向
-   * - 探索时不释放信息素（负反馈完全依赖自然蒸发）
-   */
   depositPheromone(pheromoneGrid) {
-    if (this.hasFood) {
-      const dx = this.x - this.nestX;
-      const dy = this.y - this.nestY;
-      const distToNest = Math.sqrt(dx * dx + dy * dy);
+    const distToNest = Math.hypot(this.x - this.nestX, this.y - this.nestY);
+    if (distToNest <= 28) return;
 
-      // 巢穴附近不释放，避免入口区域信息素过密
-      if (distToNest > 30) {
-        pheromoneGrid.deposit(this.x, this.y, CONFIG.PHEROMONE_DEPOSIT * 2);
+    if (this.hasFood) {
+      pheromoneGrid.deposit(this.x, this.y, CONFIG.PHEROMONE_DEPOSIT * 2.2, 'food');
+    } else if (this.caste === 'worker' && this.stepsAwayFromNest < 220) {
+      // 探索期释放微弱归巢线索，帮助绕石回巢
+      const fade = Math.max(0.2, 1 - this.stepsAwayFromNest / 240);
+      pheromoneGrid.deposit(this.x, this.y, 4.5 * fade, 'home');
+    }
+  }
+
+  returnToNest(pheromoneGrid = null) {
+    // 优先朝蚁巢方向，同时略微参考 home 信息素绕过障碍
+    this.moveTowards(this.nestX, this.nestY, 0.24);
+    if (pheromoneGrid && Math.random() < 0.35) {
+      const homeHint = pheromoneGrid.getStrongestDirection(this.x, this.y, 2, 'home');
+      if (homeHint) {
+        const dHome = Math.hypot(homeHint.x - this.nestX, homeHint.y - this.nestY);
+        const dSelf = Math.hypot(this.x - this.nestX, this.y - this.nestY);
+        if (dHome < dSelf) {
+          this.moveTowards(homeHint.x, homeHint.y, 0.14);
+        }
       }
     }
   }
 
-  /**
-   * 返回蚁巢
-   */
-  returnToNest() {
-    this.moveTowards(this.nestX, this.nestY);
-  }
-
-  /**
-   * 检查是否到达蚁巢
-   * 支持两种回巢场景：
-   * 1. 携带食物回巢 → 卸下食物、恢复能量、进巢休息
-   * 2. 能量不足回巢 → 进巢休息（停止消耗能量）
-   */
-  checkNestArrival() {
-    const dx = this.nestX - this.x;
-    const dy = this.nestY - this.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist < 15) {
+  checkNestArrival(nest = null, particles = null) {
+    const dist = Math.hypot(this.nestX - this.x, this.nestY - this.y);
+    if (dist < 18) {
       if (this.hasFood) {
+        const gain = this.carriedEnergy || CONFIG.FOOD_ENERGY * 0.55;
         this.hasFood = false;
-        this.energy += CONFIG.FOOD_ENERGY;
+        this.carriedEnergy = 0;
+        this.energy = Math.min(CONFIG.INITIAL_ENERGY * 1.4, this.energy + gain * 0.7);
+        this.foodEaten++;
+        if (nest) {
+          nest.storeFood(1, this.gene);
+        }
+        if (particles) {
+          particles.emitSpark(this.nestX, this.nestY, '#4ecdc4', 3, 0.9, 1.8, 16);
+        }
+        this.isInsideNest = true;
+        this.stayInNestTimer = 35;
+        return true;
+      } else if (nest && nest.consumeFoodForWorker()) {
+        this.energy = Math.min(CONFIG.INITIAL_ENERGY, this.energy + CONFIG.FOOD_ENERGY * 0.75);
+        this.isInsideNest = true;
+        this.stayInNestTimer = 45;
+        return true;
       }
-      this.isInsideNest = true;
-      this.stayInNestTimer = 60;
-      return true;
     }
     return false;
   }
 
-  /**
-   * 检查是否可以拾取植物
-   */
-  checkFoodPickup(world) {
-    const nearestPlant = world.getNearestPlant(this.x, this.y, this.size + 5);
-    
-    if (nearestPlant) {
+  checkFoodPickup(world, particles = null) {
+    const nearestPlant = world.getNearestPlant(this.x, this.y, this.size + 8);
+    if (nearestPlant && nearestPlant.isEdible()) {
+      const bite = nearestPlant.takeBite();
       this.hasFood = true;
-      world.removePlant(nearestPlant);
+      this.carriedEnergy = bite.energy;
       this.vx = -this.vx;
       this.vy = -this.vy;
+      if (particles) {
+        particles.emitSpark(nearestPlant.x, nearestPlant.y, nearestPlant.color, 3, 1.0, 1.8, 15);
+      }
     }
   }
 
-  /**
-   * 寻找附近的捕食者
-   */
   findNearbyPredator(predators) {
-    return this.findNearest(predators, this.gene.perception, 
+    return this.findNearest(predators, this.gene.perception,
       p => SPECIES.ant.predators.includes(p.type));
   }
 
-  /**
-   * 蚂蚁不能独立繁殖
-   */
   canReproduce() {
     return false;
   }
@@ -307,175 +373,316 @@ class Ant extends Creature {
 
   draw(ctx) {
     if (!this.isAlive || this.isInsideNest) return;
-    
+
     ctx.save();
     ctx.translate(this.x, this.y);
-    
+
     const angle = Math.atan2(this.vy, this.vx);
     ctx.rotate(angle);
-    
-    ctx.fillStyle = this.color;
-    
-    // 头部
+
+    const bodyColor = this.colonyColor || this.color;
+    ctx.fillStyle = bodyColor;
+
+    // 腹部
     ctx.beginPath();
-    ctx.arc(this.size * 1.2, 0, this.size * 0.7, 0, Math.PI * 2);
+    ctx.ellipse(-this.size * 1.35, 0, this.size * 1.05, this.size * 0.85, 0, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 胸部
+
+    // 胸部（兵蚁有醒目背纹）
+    ctx.fillStyle = this.caste === 'soldier' ? '#b91c1c' : bodyColor;
     ctx.beginPath();
     ctx.arc(0, 0, this.size * 0.8, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 腹部
+
+    // 头部
+    ctx.fillStyle = bodyColor;
     ctx.beginPath();
-    ctx.arc(-this.size * 1.3, 0, this.size, 0, Math.PI * 2);
+    ctx.arc(this.size * 1.2, 0, this.caste === 'soldier' ? this.size * 0.9 : this.size * 0.7, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 携带的食物
+
+    // 兵蚁大颚
+    if (this.caste === 'soldier') {
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(this.size * 1.8, -this.size * 0.35);
+      ctx.lineTo(this.size * 2.55, -this.size * 0.15);
+      ctx.moveTo(this.size * 1.8, this.size * 0.35);
+      ctx.lineTo(this.size * 2.55, this.size * 0.15);
+      ctx.stroke();
+    }
+
+    // 携带的食物颗粒
     if (this.hasFood) {
       ctx.fillStyle = '#4ecdc4';
       ctx.beginPath();
-      ctx.arc(this.size * 2, 0, this.size * 0.5, 0, Math.PI * 2);
+      ctx.arc(this.size * 2.05, 0, this.size * 0.55, 0, Math.PI * 2);
       ctx.fill();
     }
-    
+
     // 触角
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
     ctx.moveTo(this.size * 1.5, -this.size * 0.3);
-    ctx.lineTo(this.size * 2, -this.size * 0.7);
+    ctx.lineTo(this.size * 2.1, -this.size * 0.75);
     ctx.moveTo(this.size * 1.5, this.size * 0.3);
-    ctx.lineTo(this.size * 2, this.size * 0.7);
+    ctx.lineTo(this.size * 2.1, this.size * 0.75);
     ctx.stroke();
-    
-    // 腿
-    ctx.strokeStyle = this.color;
+
+    // 动画步态腿（三对腿交替摆动）
+    const legSwing = Math.sin(this.walkPhase) * this.size * 0.35;
+    ctx.strokeStyle = bodyColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(this.size * 0.5, 0);
-    ctx.lineTo(this.size * 0.8, -this.size);
+    ctx.lineTo(this.size * 0.8 + legSwing, -this.size * 1.05);
     ctx.moveTo(this.size * 0.5, 0);
-    ctx.lineTo(this.size * 0.8, this.size);
+    ctx.lineTo(this.size * 0.8 - legSwing, this.size * 1.05);
+
     ctx.moveTo(0, 0);
-    ctx.lineTo(0, -this.size * 1.1);
+    ctx.lineTo(-legSwing, -this.size * 1.15);
     ctx.moveTo(0, 0);
-    ctx.lineTo(0, this.size * 1.1);
+    ctx.lineTo(legSwing, this.size * 1.15);
+
     ctx.moveTo(-this.size * 0.5, 0);
-    ctx.lineTo(-this.size * 0.8, -this.size);
+    ctx.lineTo(-this.size * 0.8 + legSwing, -this.size * 1.05);
     ctx.moveTo(-this.size * 0.5, 0);
-    ctx.lineTo(-this.size * 0.8, this.size);
+    ctx.lineTo(-this.size * 0.8 - legSwing, this.size * 1.05);
     ctx.stroke();
-    
+
     ctx.restore();
   }
 }
 
-
-
 // ==================== 蚁巢类 ====================
 
-/**
- * 蚁巢类 - 蚂蚁的基地
- */
+let NEXT_NEST_ID = 1;
+const COLONY_PALETTE = ['#D97724', '#C2410C', '#EAB308', '#B45309', '#DC2626', '#A16207'];
+
 class AntNest {
-  constructor(x, y) {
+  constructor(x, y, colonyGene = null, generation = 0, colonyColor = null) {
+    this.id = NEXT_NEST_ID++;
     this.x = x;
     this.y = y;
-    this.foodStored = 0;
-    this.size = 15;
+    this.foodStored = 4; // 初始少量储粮支持起步
+    this.size = 16;
     this.color = '#654321';
-    this.maxAnts = 50;
+    this.colonyColor = colonyColor || COLONY_PALETTE[(this.id - 1) % COLONY_PALETTE.length];
+    this.colonyGene = colonyGene ? { ...colonyGene } : GeneUtils.createDefaultGene('ant');
+    this.generation = generation;
+
+    this.maxAnts = 55;
     this.spawnCooldown = 0;
-    this.spawnInterval = 60;
+    this.spawnInterval = 52;
+    this.swarmCooldown = 400;
     this.antCount = 0;
+    this.totalAntsInColony = 0;
+    this.foodDeliveredTotal = 0;
+    this.alarmLevel = 0;
   }
 
-  /**
-   * 更新蚁巢状态
-   */
-  update(ants, pheromoneGrid = null) {
-    this.antCount = ants.filter(ant => 
-      ant.isAlive && ant.isInsideNest && ant.nestX === this.x && ant.nestY === this.y
-    ).length;
-    
-    if (this.spawnCooldown > 0) {
-      this.spawnCooldown--;
+  update(ants, pheromoneGrid = null, world = null, existingNests = [], particles = null) {
+    const colonyAnts = [];
+    let insideCount = 0;
+
+    for (let i = 0; i < ants.length; i++) {
+      const ant = ants[i];
+      if (!ant.isAlive) continue;
+      if (ant.nestX === this.x && ant.nestY === this.y) {
+        colonyAnts.push(ant);
+        if (ant.isInsideNest) insideCount++;
+      }
     }
-    
-    if (this.canSpawnAnt(ants)) {
-      return this.spawnAnt();
+
+    this.antCount = insideCount;
+    this.totalAntsInColony = colonyAnts.length;
+
+    // 监测蚁巢附近的警报信息素
+    if (pheromoneGrid) {
+      const alarmHere = pheromoneGrid.getStrength(this.x, this.y, 'alarm');
+      this.alarmLevel = Math.min(1, alarmHere / 80);
     }
-    
-    return null;
+
+    if (this.spawnCooldown > 0) this.spawnCooldown--;
+    if (this.swarmCooldown > 0) this.swarmCooldown--;
+
+    // 动态调整巢穴大小
+    this.size = 15 + Math.min(8, Math.floor(this.foodStored * 0.25));
+
+    let spawnedAnt = null;
+    const spawnCost = colonyAnts.length < 10 ? 1 : 2;
+    if (this.foodStored >= spawnCost && colonyAnts.length < this.maxAnts && this.spawnCooldown === 0) {
+      spawnedAnt = this.spawnAnt(colonyAnts, spawnCost);
+    }
+
+    // 繁盛蚁巢会分群迁徙建立子巢
+    let newNest = null;
+    if (
+      world &&
+      colonyAnts.length >= 26 &&
+      this.foodStored >= 16 &&
+      existingNests.length < 7 &&
+      this.swarmCooldown === 0
+    ) {
+      newNest = this.trySwarmNewNest(world, existingNests, particles);
+    }
+
+    return { spawnedAnt, newNest };
   }
 
   canSpawnAnt(ants) {
-    const nestAnts = ants.filter(ant => 
+    const nestAnts = ants.filter(ant =>
       ant.nestX === this.x && ant.nestY === this.y && ant.isAlive
     );
-    
-    return this.foodStored >= 2 && 
-           nestAnts.length < this.maxAnts && 
-           this.spawnCooldown === 0;
+    return this.foodStored >= 2 && nestAnts.length < this.maxAnts && this.spawnCooldown === 0;
   }
 
-  spawnAnt() {
-    this.foodStored -= 2;
+  spawnAnt(colonyAnts = [], cost = 2) {
+    this.foodStored = Math.max(0, this.foodStored - cost);
     this.spawnCooldown = this.spawnInterval;
-    
+
+    // 根据警报状态与当前兵蚁比例决定孵化工蚁还是兵蚁
+    const soldierCount = colonyAnts.filter(a => a.caste === 'soldier').length;
+    const soldierRatio = colonyAnts.length > 0 ? soldierCount / colonyAnts.length : 0;
+    const targetSoldierRatio = this.alarmLevel > 0.25 ? 0.34 : 0.18;
+    const caste = (soldierRatio < targetSoldierRatio && Math.random() < 0.65) ? 'soldier' : 'worker';
+
+    const childGene = GeneUtils.mutate(this.colonyGene);
     const angle = Math.random() * Math.PI * 2;
     const distance = this.size + 5;
     const spawnX = this.x + Math.cos(angle) * distance;
     const spawnY = this.y + Math.sin(angle) * distance;
-    
-    return new Ant(spawnX, spawnY, this.x, this.y);
+
+    const ant = new Ant(spawnX, spawnY, this.x, this.y, childGene, caste, this.colonyColor, this.id);
+    ant.generation = this.generation + 1;
+    ant.resetAsJuvenile();
+    return ant;
   }
 
-  storeFood(amount = 1) {
+  trySwarmNewNest(world, existingNests, particles = null) {
+    for (let tries = 0; tries < 12; tries++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = 300 + Math.random() * 220;
+      const nx = this.x + Math.cos(a) * dist;
+      const ny = this.y + Math.sin(a) * dist;
+
+      if (!world.isInBounds(nx, ny, 80)) continue;
+      if (world.isInWater(nx, ny, 25) || world.isInsideRock(nx, ny, 25)) continue;
+      const tooClose = existingNests.some(n => Math.hypot(n.x - nx, n.y - ny) < 220);
+      if (tooClose) continue;
+
+      this.foodStored -= 8;
+      this.swarmCooldown = 1400;
+      const childNest = new AntNest(
+        nx,
+        ny,
+        GeneUtils.mutate(this.colonyGene),
+        this.generation + 1,
+        shiftHexHue(this.colonyColor, (Math.random() - 0.5) * 30, 0)
+      );
+      childNest.foodStored = 6;
+      if (particles) {
+        particles.emitRing(nx, ny, this.colonyColor, 36, 32, 2);
+        particles.emitHeart(nx, ny);
+      }
+      return childNest;
+    }
+    this.swarmCooldown = 200;
+    return null;
+  }
+
+  /**
+   * 携食归来时存储食物，并让成功觅食者的基因微调蚁群基因池（实现蚁群进化）
+   */
+  storeFood(amount = 1, foragerGene = null) {
     this.foodStored += amount;
+    this.foodDeliveredTotal += amount;
+    if (foragerGene) {
+      const alpha = 0.14;
+      this.colonyGene.speed = this.colonyGene.speed * (1 - alpha) + foragerGene.speed * alpha;
+      this.colonyGene.perception = this.colonyGene.perception * (1 - alpha) + foragerGene.perception * alpha;
+      this.colonyGene.size = this.colonyGene.size * (1 - alpha) + foragerGene.size * alpha;
+    }
+  }
+
+  consumeFoodForWorker() {
+    if (this.foodStored >= 0.5) {
+      this.foodStored = Math.max(0, this.foodStored - 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  stealFood(amount = 1) {
+    // 保留蚁后核心最低2份应急储粮，防止被彻底掏空灭巢
+    const stealable = Math.max(0, this.foodStored - 2);
+    const stolen = Math.min(amount, stealable);
+    this.foodStored -= stolen;
+    return stolen;
   }
 
   draw(ctx) {
     ctx.save();
-    
-    ctx.fillStyle = this.color;
-    
-    // 底部
+
+    // 警戒圈提示
+    if (this.alarmLevel > 0.15) {
+      ctx.strokeStyle = `rgba(239, 68, 68, ${(this.alarmLevel * 0.6).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size + 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 蚁丘土堆层次
+    ctx.fillStyle = '#4a3219';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + 5, this.size * 1.2, this.size * 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + 5, this.size * 1.25, this.size * 0.55, 0, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 中间
+
+    ctx.fillStyle = this.color;
     ctx.beginPath();
     ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 顶部
+
+    ctx.fillStyle = '#7c542b';
     ctx.beginPath();
-    ctx.arc(this.x, this.y - this.size * 0.5, this.size * 0.6, 0, Math.PI * 2);
+    ctx.arc(this.x, this.y - this.size * 0.45, this.size * 0.6, 0, Math.PI * 2);
     ctx.fill();
-    
+
     // 入口
-    ctx.fillStyle = '#1a1a1a';
+    ctx.fillStyle = '#141414';
     ctx.beginPath();
     ctx.ellipse(this.x, this.y + 2, this.size * 0.4, this.size * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
-    
-    // 信息显示
-    ctx.fillStyle = '#fff';
+
+    // 种群标志色环
+    ctx.strokeStyle = this.colonyColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size + 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 状态标签
+    ctx.fillStyle = '#e2e8f0';
     ctx.font = '10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`🍖${this.foodStored}`, this.x, this.y - this.size - 15);
-    ctx.fillText(`🐜${this.antCount}`, this.x, this.y - this.size - 5);
-    
+    ctx.fillText(`🍖${Math.floor(this.foodStored)}  🐜${this.totalAntsInColony}`, this.x, this.y - this.size - 8);
+
     ctx.restore();
   }
 
   getInfo() {
     return {
-      type: '蚁巢',
-      foodStored: this.foodStored,
+      id: `nest-${this.id}`,
+      type: `蚁巢 #${this.id}`,
+      icon: '🏰',
+      foodStored: Math.floor(this.foodStored),
+      foodDeliveredTotal: this.foodDeliveredTotal,
+      totalAnts: this.totalAntsInColony,
+      insideAnts: this.antCount,
+      generation: this.generation,
+      gene: GeneUtils.formatGene(this.colonyGene),
       position: { x: Math.round(this.x), y: Math.round(this.y) }
     };
   }

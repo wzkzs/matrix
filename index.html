@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>生物进化模拟器</title>
+  <title>生物进化模拟器 · Matrix Ecosystem</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 
@@ -13,21 +13,70 @@
     <!-- 顶部工具栏 -->
     <header class="toolbar">
       <div class="species-buttons">
-        <button id="btn-ant" class="species-btn active" data-species="ant">🐜 蚂蚁</button>
-        <button id="btn-bird" class="species-btn" data-species="bird">🐦 鸟</button>
-        <button id="btn-anteater" class="species-btn" data-species="anteater">🦡 食蚁兽</button>
-        <button id="btn-snake" class="species-btn" data-species="snake">🐍 蛇</button>
+        <button id="btn-ant" class="species-btn active" data-species="ant" title="放置蚂蚁/创建蚁巢">🐜 蚂蚁</button>
+        <button id="btn-bird" class="species-btn" data-species="bird" title="放置飞鸟">🐦 鸟</button>
+        <button id="btn-anteater" class="species-btn" data-species="anteater" title="放置食蚁兽">🦡 食蚁兽</button>
+        <button id="btn-snake" class="species-btn" data-species="snake" title="放置蛇">🐍 蛇</button>
+        <span class="toolbar-divider"></span>
+        <button id="btn-food" class="species-btn tool-btn" data-species="food" title="撒下浆果植物群">🌱 食物</button>
+        <button id="btn-rock" class="species-btn tool-btn" data-species="rock" title="点击放置或移除岩石障碍">🪨 岩石</button>
+        <button id="btn-inspect" class="species-btn tool-btn" data-species="inspect" title="点击生物或蚁巢查看详情（Alt+点击也可）">🔍 观察</button>
       </div>
+
       <div class="game-controls">
-        <span class="hint">从角落拖拽物种图标放置 | 点击地图放置选中物种</span>
-        <button id="btn-pause" class="control-btn">暂停 (空格)</button>
-        <button id="btn-reset" class="control-btn">重置 (R)</button>
+        <button id="btn-batch" class="control-btn pill-btn" title="单次点击投放数量（也可按住左键拖拽动态调整）">投放 ×1</button>
+        <select id="preset-select" class="control-select" title="切换生态场景预设">
+          <option value="balanced">🌿 平衡生态</option>
+          <option value="antwar">⚔️ 蚁群争霸</option>
+          <option value="ambush">🐍 飞鸟与伏击</option>
+          <option value="sandbox">🧪 空白沙盒</option>
+        </select>
+        <button id="btn-speed" class="control-btn" title="切换模拟倍速 (快捷键 1/2/3)">⏩ 1x</button>
+        <button id="btn-rain" class="control-btn" title="召唤一场人工降雨促进植物生长">🌧️ 降雨</button>
+        <button id="btn-pheromone" class="control-btn" title="切换信息素图层 (快捷键 P)">🧪 信息素: 全部</button>
+        <button id="btn-stats-toggle" class="control-btn" title="开关种群与基因进化曲线 (快捷键 C)">📊 曲线</button>
+        <button id="btn-pause" class="control-btn primary-btn">⏸️ 暂停 (空格)</button>
+        <button id="btn-reset" class="control-btn">🔄 重置 (R)</button>
       </div>
     </header>
 
-    <!-- Canvas 游戏区域 -->
+    <!-- Canvas 游戏区域与浮动面板 -->
     <main class="canvas-wrapper">
       <canvas id="game-canvas"></canvas>
+
+      <!-- 右上角：生态曲线与基因进化趋势 -->
+      <section id="stats-panel" class="floating-panel stats-panel">
+        <div class="panel-header">
+          <span>📊 生态与进化趋势</span>
+          <button id="btn-close-stats" class="icon-close-btn" title="关闭">✕</button>
+        </div>
+        <canvas id="stats-chart" width="276" height="108"></canvas>
+        <div class="chart-legend">
+          <span><i style="background:#D97724"></i>蚂蚁</span>
+          <span><i style="background:#4B7BEC"></i>鸟</span>
+          <span><i style="background:#94a3b8"></i>食蚁兽×5</span>
+          <span><i style="background:#22c55e"></i>蛇×5</span>
+          <span><i style="background:#4ecdc4"></i>植物×0.5</span>
+        </div>
+        <div id="gene-summary" class="gene-summary"></div>
+      </section>
+
+      <!-- 左上角：生物/蚁巢观察器 -->
+      <section id="inspector-panel" class="floating-panel inspector-panel hidden">
+        <div class="panel-header">
+          <span>🔍 个体观察器</span>
+          <button id="btn-close-inspector" class="icon-close-btn" title="关闭">✕</button>
+        </div>
+        <div id="inspector-body" class="inspector-body"></div>
+        <div class="inspector-actions">
+          <button id="btn-follow-inspected" class="control-btn small-btn">🎯 跟随视角 (F)</button>
+        </div>
+      </section>
+
+      <!-- 右下角：世界小地图 -->
+      <div class="minimap-box" title="点击或拖拽小地图快速跳转视角">
+        <canvas id="minimap-canvas" width="168" height="122"></canvas>
+      </div>
     </main>
 
     <!-- 底部状态栏 -->
@@ -37,17 +86,25 @@
         <span class="stat">🐦 鸟: <span id="count-bird">0</span></span>
         <span class="stat">🦡 食蚁兽: <span id="count-anteater">0</span></span>
         <span class="stat">🐍 蛇: <span id="count-snake">0</span></span>
+        <span class="stat">🌱 植物: <span id="count-plant">0</span></span>
       </div>
-      <div class="generation-info">
-        代数: <span id="generation">0</span>
+      <div class="env-status">
+        <span id="env-badge" class="env-badge">☀️ 第1天 · 白昼 · 🌤️晴朗</span>
+        <span class="generation-info">最高代数: <span id="generation">0</span></span>
       </div>
       <div class="keyboard-hints">
-        <span class="hint-key">空格</span>=暂停 <span class="hint-key">R</span>=重置 <span class="hint-key">P</span>=信息素
+        <span class="hint-key">左键拖拽</span>批量投放
+        <span class="hint-key">右键拖拽</span>移图
+        <span class="hint-key">Alt+点击</span>观察
+        <span class="hint-key">1/2/3</span>倍速
+        <span class="hint-key">P</span>信息素
+        <span class="hint-key">C</span>曲线
       </div>
     </footer>
   </div>
 
   <script src="config.js"></script>
+  <script src="spatial.js"></script>
   <script src="world.js"></script>
   <script src="pheromone.js"></script>
   <script src="gene.js"></script>
@@ -55,6 +112,7 @@
   <script src="ant.js"></script>
   <script src="bird.js"></script>
   <script src="predator.js"></script>
+  <script src="ui.js"></script>
   <script src="main.js"></script>
 </body>
 

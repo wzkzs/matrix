@@ -1,62 +1,116 @@
 // ==================== 游戏配置 ====================
-// 全局配置常量
+// 全局配置常量与物种配置
 
 const CONFIG = {
-  WORLD_WIDTH: 2000,   // 大地图宽度
-  WORLD_HEIGHT: 1500,  // 大地图高度
+  WORLD_WIDTH: 2600,
+  WORLD_HEIGHT: 1900,
 
-  // 食物
-  FOOD_SPAWN_RATE: 0.5,    // 提高食物生成率
-  MAX_FOOD: 120,           // 增加最大食物数量
-  FOOD_ENERGY: 100,         // 增加食物能量
+  // 食物与植物
+  FOOD_SPAWN_RATE: 0.45,
+  MAX_FOOD: 180,
+  FOOD_ENERGY: 95,
 
-  // 能量
-  INITIAL_ENERGY: 200,     // 增加初始能量
-  MOVE_COST: 0.03,         // 降低移动消耗
-  REPRODUCTION_THRESHOLD: 180,
-  REPRODUCTION_COST: 50,
+  // 能量与代谢
+  INITIAL_ENERGY: 200,
+  MOVE_COST: 0.03,
+  REPRODUCTION_THRESHOLD: 185,
+  REPRODUCTION_COST: 55,
 
   // 进化
-  MUTATION_RATE: 0.2,
-  MUTATION_AMOUNT: 0.3,
+  MUTATION_RATE: 0.22,
+  MUTATION_AMOUNT: 0.25,
 
   // 信息素
-  PHEROMONE_DEPOSIT: 10,
-  PHEROMONE_EVAPORATION: 0.995  // 提高保留率，信息素保存更久
+  PHEROMONE_DEPOSIT: 12,
+  PHEROMONE_EVAPORATION: 0.995,
+
+  // 时间与天气
+  DAY_LENGTH: 3600, // 约60秒一个昼夜（1x速）
+  WEATHER_CHECK_INTERVAL: 1200,
+
+  // 性能与种群软上限
+  MAX_CREATURES: 480,
+  MAX_ANTS_GLOBAL: 260,
+  MAX_BIRDS_GLOBAL: 140,
+  MAX_PARTICLES: 360
 };
 
 // 物种配置
 const SPECIES = {
   ant: {
     name: '蚂蚁',
-    color: '#D2691E',  // 更亮的棕色，更容易看到
-    size: 3,           // 增大基础尺寸
-    baseGene: { speed: 1.8, perception: 60, size: 1 },  // 降低速度
+    icon: '🐜',
+    color: '#D97724',
+    size: 3.2,
+    baseGene: { speed: 1.9, perception: 68, size: 1.0, hueShift: 0 },
+    baseLifespan: 3400,
+    baseHp: 22,
     prey: [],
     predators: ['anteater', 'bird']
   },
   bird: {
     name: '鸟',
-    color: '#4169E1',
+    icon: '🐦',
+    color: '#4B7BEC',
     size: 8,
-    baseGene: { speed: 5, perception: 60, size: 3 },
+    baseGene: { speed: 4.6, perception: 75, size: 3.0, hueShift: 0 },
+    baseLifespan: 5800,
+    baseHp: 45,
     prey: ['ant', 'food'],
     predators: ['snake']
   },
   anteater: {
     name: '食蚁兽',
-    color: '#696969',
+    icon: '🦡',
+    color: '#7C7D87',
     size: 20,
-    baseGene: { speed: 3, perception: 80, size: 8 },
+    baseGene: { speed: 2.9, perception: 95, size: 8.0, hueShift: 0 },
+    baseLifespan: 7600,
+    baseHp: 140,
     prey: ['ant'],
     predators: []
   },
   snake: {
     name: '蛇',
-    color: '#228B22',
+    icon: '🐍',
+    color: '#2D9B4E',
     size: 18,
-    baseGene: { speed: 4, perception: 80, size: 5 },
-    prey: ['bird'],  // 蛇只吃鸟
+    baseGene: { speed: 3.6, perception: 100, size: 5.0, hueShift: 0 },
+    baseLifespan: 8200,
+    baseHp: 120,
+    prey: ['bird'],
     predators: []
   }
 };
+
+// 颜色辅助：基于基础 hex 与遗传色相偏移生成颜色
+function shiftHexHue(hex, hueShiftDeg = 0, lightnessDelta = 0) {
+  if (!hueShiftDeg && !lightnessDelta) return hex;
+  const clean = hex.replace('#', '');
+  const num = parseInt(clean, 16);
+  let r = (num >> 16) & 255;
+  let g = (num >> 8) & 255;
+  let b = num & 255;
+
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  let l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+
+  h = ((h * 360 + hueShiftDeg) % 360 + 360) % 360;
+  l = Math.max(12, Math.min(82, l * 100 + lightnessDelta));
+  return `hsl(${Math.round(h)}, ${Math.round(s * 100)}%, ${Math.round(l)}%)`;
+}

@@ -5,11 +5,12 @@
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: #1a1a2e;
-  color: #eee;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: #0b1020;
+  color: #e2e8f0;
   min-height: 100vh;
   overflow: hidden;
+  user-select: none;
 }
 
 .game-container {
@@ -23,79 +24,350 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 20px;
-  background: #16213e;
-  border-bottom: 2px solid #0f3460;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: #11182c;
+  border-bottom: 1px solid #1e293b;
+  z-index: 10;
 }
 
 .species-buttons {
   display: flex;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 22px;
+  background: #273549;
+  margin: 0 4px;
 }
 
 .species-btn {
-  padding: 10px 16px;
-  border: 2px solid #0f3460;
-  border-radius: 6px;
-  background: #0f3460;
-  color: #eee;
+  padding: 7px 11px;
+  border: 1px solid #24334d;
+  border-radius: 7px;
+  background: #17233b;
+  color: #e2e8f0;
   cursor: pointer;
-  font-size: 0.95rem;
-  transition: all 0.2s;
+  font-size: 0.86rem;
+  transition: all 0.16s ease;
 }
 
 .species-btn:hover {
-  background: #1a4a7a;
-  border-color: #1a4a7a;
+  background: #1f3254;
+  border-color: #3b5984;
 }
 
 .species-btn.active {
   background: #e94560;
-  border-color: #e94560;
+  border-color: #ff6b81;
   color: #fff;
+  box-shadow: 0 0 12px rgba(233, 69, 96, 0.35);
+}
+
+.species-btn.tool-btn.active {
+  background: #0ea5e9;
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(14, 165, 233, 0.35);
 }
 
 .game-controls {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.hint {
-  font-size: 0.85rem;
-  color: #888;
-}
-
-.control-btn {
-  padding: 10px 16px;
-  border: none;
-  border-radius: 6px;
-  background: #0f3460;
-  color: #eee;
+.control-btn,
+.control-select {
+  padding: 7px 10px;
+  border: 1px solid #24334d;
+  border-radius: 7px;
+  background: #17233b;
+  color: #e2e8f0;
   cursor: pointer;
-  font-size: 0.9rem;
-  transition: all 0.2s;
+  font-size: 0.83rem;
+  transition: all 0.16s ease;
 }
 
-.control-btn:hover {
+.control-btn:hover,
+.control-select:hover {
+  background: #213457;
+  border-color: #3b5984;
+}
+
+.control-btn.primary-btn {
+  background: #2563eb;
+  border-color: #3b82f6;
+}
+
+.control-btn.primary-btn:hover {
+  background: #1d4ed8;
+}
+
+.control-btn.pill-btn {
+  background: #1e293b;
+  color: #facc15;
+  font-weight: 600;
+}
+
+.control-btn.active {
   background: #e94560;
+  border-color: #ff6b81;
+  color: #fff;
 }
 
-/* Canvas 游戏区域 */
+.control-btn.small-btn {
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+/* Canvas 区域 */
 .canvas-wrapper {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 15px;
-  background: #1a1a2e;
+  background: #0c1120;
+  overflow: hidden;
 }
 
 #game-canvas {
-  background: #0f0f23;
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  display: block;
+  background: #0c1120;
   cursor: crosshair;
+}
+
+/* 浮动面板 */
+.floating-panel {
+  position: absolute;
+  background: rgba(15, 23, 42, 0.86);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  z-index: 8;
+}
+
+.floating-panel.hidden {
+  display: none;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  margin-bottom: 8px;
+}
+
+.icon-close-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0 4px;
+}
+
+.icon-close-btn:hover {
+  color: #f87171;
+}
+
+/* 右上角生态统计图 */
+.stats-panel {
+  top: 12px;
+  right: 12px;
+  width: 300px;
+}
+
+#stats-chart {
+  width: 100%;
+  height: 108px;
+  border-radius: 6px;
+  border: 1px solid rgba(51, 65, 85, 0.7);
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chart-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.gene-summary {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(51, 65, 85, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+}
+
+.gene-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #cbd5e1;
+}
+
+.gene-species {
+  font-weight: 600;
+}
+
+.gene-vals {
+  color: #94a3b8;
+}
+
+/* 左上角个体观察器 */
+.inspector-panel {
+  top: 12px;
+  left: 12px;
+  width: 256px;
+}
+
+.inspector-body {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.insp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.insp-title {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.insp-badge {
+  font-size: 0.7rem;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+.insp-dead {
+  color: #f87171;
+  font-size: 0.74rem;
+}
+
+.insp-state {
+  margin-bottom: 8px;
+  color: #94a3b8;
+}
+
+.insp-state b {
+  color: #38bdf8;
+}
+
+.insp-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.74rem;
+}
+
+.bar-track {
+  width: 100%;
+  height: 5px;
+  background: #1e293b;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.15s;
+}
+
+.bar-fill.energy { background: #10b981; }
+.bar-fill.hp { background: #ef4444; }
+.bar-fill.age { background: #f59e0b; }
+
+.insp-section {
+  font-size: 0.73rem;
+  color: #94a3b8;
+  margin: 6px 0 4px;
+  text-transform: uppercase;
+}
+
+.insp-genes,
+.insp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-size: 0.76rem;
+  margin-bottom: 6px;
+}
+
+.insp-genes span {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.insp-genes em {
+  font-style: normal;
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.inspector-actions {
+  margin-top: 8px;
+}
+
+/* 右下角小地图 */
+.minimap-box {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(71, 85, 105, 0.85);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  cursor: crosshair;
+  z-index: 7;
+}
+
+#minimap-canvas {
+  display: block;
 }
 
 /* 底部状态栏 */
@@ -103,95 +375,113 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 20px;
-  background: #16213e;
-  border-top: 2px solid #0f3460;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: #11182c;
+  border-top: 1px solid #1e293b;
+  font-size: 0.84rem;
 }
 
 .population-stats {
   display: flex;
-  gap: 25px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
 }
 
 .stat {
-  font-size: 0.95rem;
-  color: #ccc;
+  color: #cbd5e1;
 }
 
 .stat span {
-  font-weight: bold;
-  color: #e94560;
+  font-weight: 700;
+  color: #fb7185;
+}
+
+.env-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.env-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 0.8rem;
 }
 
 .generation-info {
-  font-size: 0.95rem;
-  color: #ccc;
+  color: #cbd5e1;
 }
 
 .generation-info span {
-  font-weight: bold;
+  font-weight: 700;
   color: #4ecdc4;
 }
 
 .keyboard-hints {
-  font-size: 0.85rem;
-  color: #888;
+  font-size: 0.78rem;
+  color: #94a3b8;
 }
 
 .hint-key {
   display: inline-block;
-  padding: 2px 6px;
-  margin: 0 2px;
-  background: #0f3460;
-  border: 1px solid #1a4a7a;
+  padding: 1px 5px;
+  margin: 0 2px 0 6px;
+  background: #17233b;
+  border: 1px solid #273b5e;
   border-radius: 4px;
   font-family: monospace;
-  font-size: 0.8rem;
-  color: #ccc;
+  font-size: 0.74rem;
+  color: #cbd5e1;
 }
 
 /* 移动端适配 */
 @media (max-width: 768px) {
   .toolbar {
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 10px;
+    padding: 8px 10px;
   }
-  
+
   .species-buttons {
     flex: 1 1 100%;
-    overflow-x: auto; /* 允许横向滚动 */
-    padding-bottom: 5px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
     -webkit-overflow-scrolling: touch;
   }
-  
+
   .species-btn {
     white-space: nowrap;
-    padding: 12px 16px; /* 增大点击区域 */
+    padding: 8px 11px;
   }
 
   .game-controls {
     flex: 1 1 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
+    overflow-x: auto;
+    flex-wrap: nowrap;
   }
 
-  .hint {
-    display: none; /* 手机屏小，隐藏提示文字 */
+  .control-btn,
+  .control-select {
+    white-space: nowrap;
   }
 
-  .status-bar {
-    flex-direction: column;
-    gap: 10px;
-    align-items: flex-start;
+  .stats-panel {
+    width: 245px;
   }
-  
-  .population-stats {
-    flex-wrap: wrap;
-    gap: 15px;
+
+  .inspector-panel {
+    width: 225px;
   }
-  
+
+  .minimap-box {
+    display: none;
+  }
+
   .keyboard-hints {
-    display: none; /* 手机没有键盘，隐藏按键提示 */
+    display: none;
   }
 }

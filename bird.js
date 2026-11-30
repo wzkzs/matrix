@@ -1,83 +1,104 @@
-// ==================== 鸟类 ====================
-// 实现鸟群算法（Boids）行为
-// Requirements: 2.1, 4.1, 4.2, 4.3, 4.4
+// ==================== 鸟类（Boids 鸟群算法） ====================
+// 支持树梢栖息、水塘饮水、群体警报、翼翅动画与有性杂交
 
-/**
- * 鸟类 - 使用鸟群算法（Boids）进行群体飞行
- */
 class Bird extends Creature {
   constructor(x, y, gene = null) {
     super(x, y, 'bird', gene);
 
-    // 初始速度
     const speed = this.gene.speed;
     this.vx *= speed;
     this.vy *= speed;
 
-    // Boids 参数
     this.maxSpeed = this.gene.speed;
-    this.maxForce = 0.1;
+    this.maxForce = 0.12;
 
-    // Boids 权重
-    this.separationWeight = 1.5;
-    this.alignmentWeight = 1.0;
+    this.separationWeight = 1.55;
+    this.alignmentWeight = 1.05;
     this.cohesionWeight = 1.0;
 
-    // 感知范围
     this.perceptionRadius = this.gene.perception;
-    this.separationRadius = this.gene.perception * 0.4;
-    
-    // 状态机
-    this.state = 'flying'; // 'flying' | 'perching' | 'taking_off'
+    this.separationRadius = this.gene.perception * 0.42;
+
+    // 状态机: 'flying' | 'perching' | 'taking_off'
+    this.state = 'flying';
     this.stateTimer = 0;
     this.fatigue = 0;
+    this.perchedTree = null;
+    this.drinkCooldown = 0;
+    this.wingPhase = Math.random() * Math.PI * 2;
+    this.alertCooldown = 0;
   }
 
   getSizeDivisor() {
     return 3;
   }
 
-  update(world, birds, ants = [], predators = []) {
+  update(world, birdsOrNeighbors, ants = [], predators = [], particles = null, allBirds = null) {
     if (!this.isAlive) return;
 
-    this.updateState(predators);
+    this.updateLifecycle();
     this.updateReproductionTimers();
+    if (this.drinkCooldown > 0) this.drinkCooldown--;
+    if (this.alertCooldown > 0) this.alertCooldown--;
+
+    const light = world.getLightInfo ? world.getLightInfo() : { isNight: false };
+    this.updateState(world, predators, light);
 
     if (this.state === 'perching') {
-      this.fatigue = Math.max(0, this.fatigue - 0.5);
-      this.energy = Math.min(CONFIG.INITIAL_ENERGY * 1.5, this.energy + 0.1);
-      
-      const nearbyPredator = this.findNearbyPredator(predators);
+      // 树上栖息恢复更快且远离地面蛇类；不凭空产生能量，只降低静息消耗
+      const restBonus = this.perchedTree ? 1.5 : 1.0;
+      this.fatigue = Math.max(0, this.fatigue - 0.6 * restBonus);
+      this.consumeEnergy(0.18, 0, 0.002);
+      this.stateLabel = this.perchedTree ? '树梢栖息' : '地面歇息';
+
+      const nearbyPredator = this.findNearbyPredator(predators, light);
       if (nearbyPredator) {
         this.takeOff();
+        if (particles && this.alertCooldown === 0) {
+          this.alertCooldown = 90;
+          particles.emitRing(this.x, this.y, 'rgba(250, 204, 21, 0.55)', 28, 22, 1.3);
+        }
       }
-      
-      this.checkFoodPickup(world, ants);
-    } else {
-      this.updateFlight(world, birds, ants, predators);
-      this.fatigue = Math.min(100, this.fatigue + 0.1);
-      this.consumeEnergy(1, 0.002, 0.01);
-      this.moveBird();
-      this.checkFoodPickup(world, ants);
+
+      if (!this.perchedTree) {
+        this.checkFoodPickup(world, ants, particles);
+      }
+      return;
     }
+
+    this.updateFlight(world, birdsOrNeighbors, ants, predators, light, particles, allBirds);
+    const speedMag = Math.hypot(this.vx, this.vy);
+    this.wingPhase += 0.22 + speedMag * 0.09;
+    this.fatigue = Math.min(100, this.fatigue + (light.isNight ? 0.14 : 0.09));
+    this.consumeEnergy(0.85, 0.0018, 0.008);
+    this.moveBird();
+    this.checkWaterDrink(world, particles);
+    this.checkFoodPickup(world, ants, particles);
   }
 
-  updateState(predators) {
+  updateState(world, predators, light) {
     if (this.stateTimer > 0) this.stateTimer--;
 
     if (this.state === 'flying') {
-      if (this.fatigue > 50 && Math.random() < (this.fatigue / 5000)) {
-        const nearbyPredator = this.findNearbyPredator(predators);
+      const wantRest = this.fatigue > 58 || (light.isNight && this.fatigue > 22);
+      if (wantRest && this.energy > 45) {
+        const nearbyPredator = this.findNearbyPredator(predators, light);
         if (!nearbyPredator) {
-          this.land();
+          // 优先降落到附近树梢
+          const tree = world.getNearestTree ? world.getNearestTree(this.x, this.y, this.perceptionRadius * 2.2) : null;
+          if (tree) {
+            if (Math.hypot(tree.x - this.x, tree.y - this.y) < tree.canopyRadius * 0.8) {
+              this.land(tree);
+            }
+          } else if (this.fatigue > 78 && Math.random() < 0.03) {
+            this.land(null);
+          }
         }
       }
     } else if (this.state === 'perching') {
-      if ((this.fatigue < 10 && Math.random() < 0.01) || 
-          (this.energy < 50 && Math.random() < 0.05)) {
-        this.takeOff();
-      }
-      if (this.stateTimer <= 0) {
+      const hungryWake = this.energy < CONFIG.INITIAL_ENERGY * 0.35 && Math.random() < 0.08;
+      const rested = this.fatigue < 8 && !light.isNight && Math.random() < 0.025;
+      if (hungryWake || rested || (this.stateTimer <= 0 && !light.isNight)) {
         this.takeOff();
       }
     } else if (this.state === 'taking_off') {
@@ -87,38 +108,84 @@ class Bird extends Creature {
     }
   }
 
-  land() {
+  land(tree = null) {
     this.state = 'perching';
-    this.stateTimer = 100 + Math.random() * 200;
+    this.perchedTree = tree;
+    this.stateTimer = 110 + Math.random() * 200;
+    if (tree) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * tree.canopyRadius * 0.55;
+      this.x = tree.x + Math.cos(a) * r;
+      this.y = tree.y + Math.sin(a) * r;
+    }
     this.vx = 0;
     this.vy = 0;
   }
 
   takeOff() {
     this.state = 'taking_off';
-    this.stateTimer = 20;
+    this.perchedTree = null;
+    this.stateTimer = 18;
     const angle = Math.random() * Math.PI * 2;
-    this.vx = Math.cos(angle) * this.maxSpeed * 0.5;
-    this.vy = Math.sin(angle) * this.maxSpeed * 0.5;
+    this.vx = Math.cos(angle) * this.maxSpeed * 0.65;
+    this.vy = Math.sin(angle) * this.maxSpeed * 0.65;
   }
 
-  updateFlight(world, birds, ants, predators) {
+  updateFlight(world, birdsOrNeighbors, ants, predators, light, particles, allBirds) {
     let ax = 0;
     let ay = 0;
 
-    const nearbyPredator = this.findNearbyPredator(predators);
+    const nearbyPredator = this.findNearbyPredator(predators, light);
     if (nearbyPredator) {
+      this.stateLabel = '逃离天敌';
       const flee = this.flee(nearbyPredator);
-      ax += flee.x * 3;
-      ay += flee.y * 3;
+      ax += flee.x * 3.2;
+      ay += flee.y * 3.2;
+      if (particles && this.alertCooldown === 0) {
+        this.alertCooldown = 90;
+        particles.emitRing(this.x, this.y, 'rgba(250, 204, 21, 0.5)', 24, 18, 1.2);
+      }
     } else {
-      const flockForce = this.flock(birds);
+      const flockForce = this.flock(birdsOrNeighbors);
       ax += flockForce.x;
       ay += flockForce.y;
 
+      // 累了且不饿时主动朝大树靠拢以便栖息
+      if ((this.fatigue > 55 || light.isNight) && this.energy > 55 && world.getNearestTree) {
+        const tree = world.getNearestTree(this.x, this.y, this.perceptionRadius * 2.5);
+        if (tree) {
+          this.stateLabel = '飞向树梢';
+          const steer = this.steerToward(tree.x, tree.y, 1.1);
+          ax += steer.x;
+          ay += steer.y;
+        }
+      } else if (this.canReproduce()) {
+        // 寻找伴侣有性杂交
+        const mateList = allBirds || birdsOrNeighbors;
+        const mate = this.findMate(mateList);
+        if (mate) {
+          this.stateLabel = '求偶同行';
+          const steer = this.steerToward(mate.x, mate.y, 1.2);
+          ax += steer.x;
+          ay += steer.y;
+          if (this.distanceTo(mate) < this.size * 3.5) {
+            if (this.startPregnancy(mate) && particles) {
+              particles.emitHeart(this.x, this.y);
+            }
+          }
+        } else {
+          this.stateLabel = '群体飞行';
+        }
+      } else {
+        this.stateLabel = '群体飞行';
+      }
+
       const seekForce = this.seekFood(world, ants);
-      ax += seekForce.x * 0.8;
-      ay += seekForce.y * 0.8;
+      ax += seekForce.x * 0.95;
+      ay += seekForce.y * 0.95;
+      if (seekForce.x !== 0 || seekForce.y !== 0) {
+        this.stateLabel = '觅食飞行';
+      }
     }
 
     this.vx += ax;
@@ -126,11 +193,28 @@ class Bird extends Creature {
     this.limitSpeed();
   }
 
+  steerToward(tx, ty, weight = 1.0) {
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= 0.1) return { x: 0, y: 0 };
+    const desiredVx = (dx / dist) * this.maxSpeed;
+    const desiredVy = (dy / dist) * this.maxSpeed;
+    let sx = (desiredVx - this.vx) * weight;
+    let sy = (desiredVy - this.vy) * weight;
+    const mag = Math.hypot(sx, sy);
+    if (mag > this.maxForce * 1.5) {
+      sx = (sx / mag) * this.maxForce * 1.5;
+      sy = (sy / mag) * this.maxForce * 1.5;
+    }
+    return { x: sx, y: sy };
+  }
+
   moveBird() {
     if (this.state !== 'perching') {
-      this.x += this.vx;
-      this.y += this.vy;
-      // 无限世界，不做边界限制
+      const stageSpeed = this.stage === 'juvenile' ? 0.85 : this.stage === 'elder' ? 0.9 : 1.0;
+      this.x += this.vx * stageSpeed;
+      this.y += this.vy * stageSpeed;
     }
   }
 
@@ -140,23 +224,22 @@ class Bird extends Creature {
       this.vx = (this.vx / speed) * this.maxSpeed;
       this.vy = (this.vy / speed) * this.maxSpeed;
     }
-    const minSpeed = this.maxSpeed * 0.3;
+    const minSpeed = this.maxSpeed * 0.35;
     if (speed < minSpeed && speed > 0) {
       this.vx = (this.vx / speed) * minSpeed;
       this.vy = (this.vy / speed) * minSpeed;
     }
   }
 
-  // ==================== Boids 三规则 ====================
-
   separation(neighbors) {
     let steerX = 0;
     let steerY = 0;
     let count = 0;
 
-    for (const other of neighbors) {
+    for (let i = 0; i < neighbors.length; i++) {
+      const other = neighbors[i];
+      if (other === this || !other.isAlive) continue;
       const dist = this.distanceTo(other);
-
       if (dist > 0 && dist < this.separationRadius) {
         const dx = this.x - other.x;
         const dy = this.y - other.y;
@@ -169,14 +252,12 @@ class Bird extends Creature {
     if (count > 0) {
       steerX /= count;
       steerY /= count;
-
       const mag = Math.sqrt(steerX * steerX + steerY * steerY);
       if (mag > 0) {
         steerX = (steerX / mag) * this.maxForce;
         steerY = (steerY / mag) * this.maxForce;
       }
     }
-
     return { x: steerX, y: steerY };
   }
 
@@ -185,7 +266,9 @@ class Bird extends Creature {
     let avgVy = 0;
     let count = 0;
 
-    for (const other of neighbors) {
+    for (let i = 0; i < neighbors.length; i++) {
+      const other = neighbors[i];
+      if (other === this || !other.isAlive || other.state === 'perching') continue;
       avgVx += other.vx;
       avgVy += other.vy;
       count++;
@@ -194,19 +277,15 @@ class Bird extends Creature {
     if (count > 0) {
       avgVx /= count;
       avgVy /= count;
-
       let steerX = avgVx - this.vx;
       let steerY = avgVy - this.vy;
-
       const mag = Math.sqrt(steerX * steerX + steerY * steerY);
       if (mag > this.maxForce) {
         steerX = (steerX / mag) * this.maxForce;
         steerY = (steerY / mag) * this.maxForce;
       }
-
       return { x: steerX, y: steerY };
     }
-
     return { x: 0, y: 0 };
   }
 
@@ -215,7 +294,9 @@ class Bird extends Creature {
     let centerY = 0;
     let count = 0;
 
-    for (const other of neighbors) {
+    for (let i = 0; i < neighbors.length; i++) {
+      const other = neighbors[i];
+      if (other === this || !other.isAlive) continue;
       centerX += other.x;
       centerY += other.y;
       count++;
@@ -224,37 +305,28 @@ class Bird extends Creature {
     if (count > 0) {
       centerX /= count;
       centerY /= count;
-
       const dx = centerX - this.x;
       const dy = centerY - this.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-
       if (dist > 0) {
-        let desiredVx = (dx / dist) * this.maxSpeed;
-        let desiredVy = (dy / dist) * this.maxSpeed;
-
+        const desiredVx = (dx / dist) * this.maxSpeed;
+        const desiredVy = (dy / dist) * this.maxSpeed;
         let steerX = desiredVx - this.vx;
         let steerY = desiredVy - this.vy;
-
         const mag = Math.sqrt(steerX * steerX + steerY * steerY);
         if (mag > this.maxForce) {
           steerX = (steerX / mag) * this.maxForce;
           steerY = (steerY / mag) * this.maxForce;
         }
-
         return { x: steerX, y: steerY };
       }
     }
-
     return { x: 0, y: 0 };
   }
 
   flock(birds) {
     const neighbors = this.getNeighbors(birds);
-
-    if (neighbors.length === 0) {
-      return { x: 0, y: 0 };
-    }
+    if (neighbors.length === 0) return { x: 0, y: 0 };
 
     const sep = this.separation(neighbors);
     const ali = this.alignment(neighbors);
@@ -268,28 +340,26 @@ class Bird extends Creature {
 
   getNeighbors(birds) {
     const neighbors = [];
-
-    for (const other of birds) {
+    const rSq = this.perceptionRadius * this.perceptionRadius;
+    for (let i = 0; i < birds.length; i++) {
+      const other = birds[i];
       if (other === this || !other.isAlive) continue;
-
-      if (this.distanceTo(other) < this.perceptionRadius) {
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      if (dx * dx + dy * dy < rSq) {
         neighbors.push(other);
       }
     }
-
     return neighbors;
   }
 
-  // ==================== 觅食和逃跑 ====================
-
   seekFood(world, ants) {
-    const hungerFactor = this.energy < 50 ? 2 : 1;
-
+    const hungerFactor = this.energy < 80 ? 1.8 : 1.0;
     let targetX = null;
     let targetY = null;
-    let minDist = this.perceptionRadius;
+    let minDist = this.perceptionRadius * 1.25;
 
-    const nearestPlant = world.getNearestPlant(this.x, this.y, this.perceptionRadius);
+    const nearestPlant = world.getNearestPlant(this.x, this.y, minDist);
     if (nearestPlant) {
       const dist = this.distanceTo(nearestPlant);
       if (dist < minDist) {
@@ -299,11 +369,11 @@ class Bird extends Creature {
       }
     }
 
-    // 极度饥饿时才吃蚂蚁
-    if (this.energy < CONFIG.INITIAL_ENERGY * 0.3) {
-      for (const ant of ants) {
-        if (!ant.isAlive) continue;
-
+    // 较饥饿时俯冲捕食地表蚂蚁
+    if (this.energy < CONFIG.INITIAL_ENERGY * 0.48 && ants && ants.length > 0) {
+      for (let i = 0; i < ants.length; i++) {
+        const ant = ants[i];
+        if (!ant.isAlive || ant.isInsideNest) continue;
         const dist = this.distanceTo(ant);
         if (dist < minDist) {
           minDist = dist;
@@ -314,73 +384,80 @@ class Bird extends Creature {
     }
 
     if (targetX !== null) {
-      const dx = targetX - this.x;
-      const dy = targetY - this.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-
-      if (dist > 0) {
-        let desiredVx = (dx / dist) * this.maxSpeed;
-        let desiredVy = (dy / dist) * this.maxSpeed;
-
-        let steerX = (desiredVx - this.vx) * hungerFactor;
-        let steerY = (desiredVy - this.vy) * hungerFactor;
-
-        const mag = Math.sqrt(steerX * steerX + steerY * steerY);
-        if (mag > this.maxForce * 2) {
-          steerX = (steerX / mag) * this.maxForce * 2;
-          steerY = (steerY / mag) * this.maxForce * 2;
-        }
-
-        return { x: steerX, y: steerY };
-      }
+      return this.steerToward(targetX, targetY, hungerFactor);
     }
-
     return { x: 0, y: 0 };
   }
 
-  checkFoodPickup(world, ants) {
-    const eatRadius = this.size + 3;
-
-    const nearestPlant = world.getNearestPlant(this.x, this.y, eatRadius);
-    if (nearestPlant) {
-      world.removePlant(nearestPlant);
-      this.energy += CONFIG.FOOD_ENERGY;
-      return;
-    }
-
-    for (const ant of ants) {
-      if (!ant.isAlive) continue;
-
-      if (this.distanceTo(ant) < eatRadius) {
-        ant.die();
-        this.energy += CONFIG.FOOD_ENERGY * 0.2;
-        return;
+  checkWaterDrink(world, particles = null) {
+    if (this.drinkCooldown > 0 || this.fatigue < 25) return;
+    if (world.isInWater && world.isInWater(this.x, this.y, 4)) {
+      this.fatigue = Math.max(0, this.fatigue - 22);
+      this.drinkCooldown = 260;
+      if (particles) {
+        particles.emitRing(this.x, this.y, 'rgba(125, 211, 252, 0.55)', 18, 20, 1.2);
       }
     }
   }
 
-  findNearbyPredator(predators) {
+  checkFoodPickup(world, ants, particles = null) {
+    const eatRadius = this.size + 4;
+
+    const nearestPlant = world.getNearestPlant(this.x, this.y, eatRadius);
+    if (nearestPlant && nearestPlant.isEdible()) {
+      const bite = nearestPlant.takeBite();
+      this.energy = Math.min(CONFIG.INITIAL_ENERGY * 1.8, this.energy + bite.energy);
+      this.foodEaten++;
+      if (particles) {
+        particles.emitSpark(nearestPlant.x, nearestPlant.y, nearestPlant.color, 4, 1.2, 2.0, 18);
+      }
+      return;
+    }
+
+    if (this.energy < CONFIG.INITIAL_ENERGY * 0.55) {
+      for (let i = 0; i < ants.length; i++) {
+        const ant = ants[i];
+        if (!ant.isAlive || ant.isInsideNest) continue;
+        if (this.distanceTo(ant) < eatRadius) {
+          // 兵蚁会反击啄伤鸟类
+          if (ant.caste === 'soldier') {
+            this.takeDamage(6, particles);
+          }
+          ant.die();
+          this.kills++;
+          this.energy = Math.min(CONFIG.INITIAL_ENERGY * 1.8, this.energy + CONFIG.FOOD_ENERGY * 0.35);
+          if (particles) {
+            particles.emitSpark(ant.x, ant.y, ant.color, 4, 1.4, 2.0, 16);
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  findNearbyPredator(predators, light = { isNight: false }) {
     let nearest = null;
     let minDist = this.perceptionRadius;
 
-    for (const predator of predators) {
+    for (let i = 0; i < predators.length; i++) {
+      const predator = predators[i];
       if (!predator.isAlive) continue;
       if (!SPECIES.bird.predators.includes(predator.type)) continue;
 
-      // 蛇伏击时难以发现
+      const dist = this.distanceTo(predator);
       if (predator.type === 'snake' && predator.state === 'ambush') {
-        if (this.distanceTo(predator) > this.perceptionRadius * 0.3) {
+        const stealthMult = predator.isConcealed ? 0.2 : 0.3;
+        const nightMult = light.isNight ? 0.75 : 1.0;
+        if (dist > this.perceptionRadius * stealthMult * nightMult) {
           continue;
         }
       }
 
-      const dist = this.distanceTo(predator);
       if (dist < minDist) {
         minDist = dist;
         nearest = predator;
       }
     }
-
     return nearest;
   }
 
@@ -390,46 +467,36 @@ class Bird extends Creature {
     const dist = Math.sqrt(dx * dx + dy * dy);
 
     if (dist > 0) {
-      let fleeX = (dx / dist) * this.maxSpeed;
-      let fleeY = (dy / dist) * this.maxSpeed;
-
+      const fleeX = (dx / dist) * this.maxSpeed;
+      const fleeY = (dy / dist) * this.maxSpeed;
       let steerX = fleeX - this.vx;
       let steerY = fleeY - this.vy;
-
       const mag = Math.sqrt(steerX * steerX + steerY * steerY);
       if (mag > this.maxForce * 3) {
         steerX = (steerX / mag) * this.maxForce * 3;
         steerY = (steerY / mag) * this.maxForce * 3;
       }
-
       return { x: steerX, y: steerY };
     }
-
     return { x: 0, y: 0 };
   }
-
-  // ==================== 繁殖 ====================
 
   reproduce() {
     const cost = ReproductionUtils.getReproductionCost(this.type);
     this.energy -= cost * 0.5;
     this.reproductionCooldown = ReproductionUtils.getReproductionCooldown(this.type);
+    this.offspringCount++;
 
     const childGene = this.mutateGene();
     const offset = ReproductionUtils.getSpawnOffset(this.type);
-
-    const child = new Bird(
-      this.x + offset.offsetX,
-      this.y + offset.offsetY,
-      childGene
-    );
-
+    const child = new Bird(this.x + offset.offsetX, this.y + offset.offsetY, childGene);
     child.generation = this.generation + 1;
     child.energy = ReproductionUtils.getOffspringEnergy(this.type);
+    child.resetAsJuvenile();
     child.vx = this.vx + (Math.random() - 0.5) * 2;
     child.vy = this.vy + (Math.random() - 0.5) * 2;
     child.limitSpeed();
-
+    this.mateGene = null;
     return child;
   }
 
@@ -440,43 +507,55 @@ class Bird extends Creature {
     ctx.translate(this.x, this.y);
 
     let angle = 0;
-    if (Math.abs(this.vx) > 0.1 || Math.abs(this.vy) > 0.1) {
+    if (Math.abs(this.vx) > 0.08 || Math.abs(this.vy) > 0.08) {
       angle = Math.atan2(this.vy, this.vx);
     }
     ctx.rotate(angle);
 
     ctx.fillStyle = this.color;
-    ctx.beginPath();
-    
-    if (this.state === 'perching') {
-      ctx.ellipse(0, 0, this.size * 1.0, this.size * 0.6, 0, 0, Math.PI * 2);
-    } else {
-      ctx.moveTo(this.size * 1.5, 0);
-      ctx.lineTo(-this.size, -this.size * 0.8);
-      ctx.lineTo(-this.size * 0.3, 0);
-      ctx.lineTo(-this.size, this.size * 0.8);
-    }
-    
-    ctx.closePath();
-    ctx.fill();
 
-    // 翅膀纹路
-    ctx.strokeStyle = '#2a4a9e';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    
     if (this.state === 'perching') {
-      ctx.moveTo(-this.size * 0.5, -this.size * 0.3);
-      ctx.lineTo(this.size * 0.5, -this.size * 0.3);
-      ctx.moveTo(-this.size * 0.5, this.size * 0.3);
-      ctx.lineTo(this.size * 0.5, this.size * 0.3);
+      // 栖息收翼形态
+      ctx.beginPath();
+      ctx.ellipse(0, 0, this.size * 0.95, this.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(this.size * 0.75, 0, this.size * 0.35, 0, Math.PI * 2);
+      ctx.fill();
     } else {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-this.size * 0.8, -this.size * 0.6);
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-this.size * 0.8, this.size * 0.6);
+      // 动态扇翅
+      const flap = Math.sin(this.wingPhase);
+      const wingSpan = this.size * (0.65 + 0.55 * flap);
+
+      ctx.beginPath();
+      ctx.moveTo(this.size * 1.45, 0);
+      ctx.lineTo(-this.size * 0.7, -wingSpan);
+      ctx.lineTo(-this.size * 0.35, 0);
+      ctx.lineTo(-this.size * 0.7, wingSpan);
+      ctx.closePath();
+      ctx.fill();
+
+      // 翅脉高光
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(this.size * 0.3, 0);
+      ctx.lineTo(-this.size * 0.6, -wingSpan * 0.85);
+      ctx.moveTo(this.size * 0.3, 0);
+      ctx.lineTo(-this.size * 0.6, wingSpan * 0.85);
+      ctx.stroke();
+
+      // 尖喙
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(this.size * 1.4, -this.size * 0.14);
+      ctx.lineTo(this.size * 1.85, 0);
+      ctx.lineTo(this.size * 1.4, this.size * 0.14);
+      ctx.closePath();
+      ctx.fill();
     }
-    ctx.stroke();
 
     ctx.restore();
   }
